@@ -100,4 +100,12 @@ jobs:
           files: ${{ steps.artifact.outputs.apk }}
           draft: false
           prerelease: false
+          
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
 
+      - name: Make gradlew executable
+        run: chmod +x ./gradlew
+
+      - name: Verify tag matches version.properties
+        
