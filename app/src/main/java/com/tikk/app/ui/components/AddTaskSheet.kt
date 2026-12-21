@@ -1,0 +1,390 @@
+package com.tikk.app.ui.components
+
+import android.Manifest
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import com.tikk.app.data.entities.TaskList
+import com.tikk.app.ui.mascot.Bloop
+import com.tikk.app.ui.mascot.BloopMood
+import com.tikk.app.ui.mascot.rememberBloopController
+import com.tikk.app.ui.theme.LocalTikkColors
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AddTaskSheet(
+    lists: List<TaskList>,
+    initialListId: Long,
+    initialDueDate: LocalDate = LocalDate.now(),
+    reduceMotion: Boolean = false,
+    onDismiss: () -> Unit,
+    onAddTask: (
+        listId: Long,
+        title: String,
+        notes: String?,
+        dueDate: LocalDate?,
+        reminderAt: Long?,
+        priority: Int,
+        subtasks: List<String>
+    ) -> Unit
+) {
+    val colors = LocalTikkColors.current
+    val context = LocalContext.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val focusRequester = remember { FocusRequester() }
+    val bloopController = rememberBloopController(BloopMood.Waking)
+
+    var title by remember { mutableStateOf("") }
+    var showSubtasks by remember { mutableStateOf(false) }
+    var subtaskDraft by remember { mutableStateOf("") }
+    val subtasks = remember { mutableStateListOf<String>() }
+
+    var selectedListId by remember(initialListId) { mutableStateOf(initialListId) }
+    var selectedDueDate by remember(initialDueDate) { mutableStateOf<LocalDate?>(initialDueDate) }
+    var selectedReminderAt by remember { mutableStateOf<Long?>(null) }
+    var selectedPriority by remember { mutableIntStateOf(0) }
+    var showListPicker by remember { mutableStateOf(false) }
+
+    val notificationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { }
+
+    fun pickReminderTime() {
+        val now = LocalTime.now().plusHours(1)
+        TimePickerDialog(
+            context,
+            { _, hour, minute ->
+                val date = selectedDueDate ?: LocalDate.now()
+                selectedDueDate = date
+                val ldt = LocalDateTime.of(date, LocalTime.of(hour, minute))
+                selectedReminderAt = ldt.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    val granted = ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.POST_NOTIFICATIONS
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (!granted) {
+                        notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                }
+            },
+            now.hour,
+            now.minute,
+            false
+        ).show()
+    }
+
+    fun pickDueDate() {
+        val base = selectedDueDate ?: LocalDate.now()
+        DatePickerDialog(
+            context,
+            { _, year, month, day ->
+                selectedDueDate = LocalDate.of(year, month + 1, day)
+            },
+            base.year,
+            base.monthValue - 1,
+            base.dayOfMonth
+        ).show()
+    }
+
+    fun submit(keepOpen: Boolean) {
+        val trimmed = title.trim()
+        if (trimmed.isEmpty()) return
+        val allSubtasks = subtasks.toMutableList()
+        if (subtaskDraft.isNotBlank()) allSubtasks.add(subtaskDraft.trim())
+
+        onAddTask(
+            selectedListId,
+            trimmed,
+            null,
+            selectedDueDate ?: LocalDate.now(),
+            selectedReminderAt,
+            selectedPriority,
+            allSubtasks
+        )
+        if (keepOpen) {
+            title = ""
+            subtasks.clear()
+            subtaskDraft = ""
+            selectedReminderAt = null
+            selectedPriority = 0
+        } else {
+            onDismiss()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        focusRequester.requestFocus()
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = colors.surfaceFlat
+    ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            // Bloop peeking over the top edge
+            Bloop(
+                controller = bloopController,
+                size = 56.dp,
+                showSpeech = false,
+                reduceMotionOverride = reduceMotion,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(end = 24.dp)
+                    .offset(y = (-12).dp)
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp)
+                    .padding(top = 8.dp, bottom = 24.dp)
+                    .imePadding()
+            ) {
+                // Big 22sp title field
+                Box(modifier = Modifier.fillMaxWidth().padding(end = 64.dp)) {
+                    if (title.isEmpty()) {
+                        Text(
+                            text = "Add a new task…",
+                            style = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp),
+                            color = colors.textSecondary
+                        )
+                    }
+                    BasicTextField(
+                        value = title,
+                        onValueChange = {
+                            title = it
+                            val lookX = ((it.length.coerceAtMost(24) / 24f) * 2f - 1f)
+                            bloopController.setLookTarget(Offset(lookX, 0.7f))
+                        },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.titleLarge.copy(
+                            fontSize = 22.sp,
+                            color = colors.textPrimary
+                        ),
+                        cursorBrush = SolidColor(colors.accent),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { submit(keepOpen = true) }),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(focusRequester)
+                    )
+                }
+
+                if (showSubtasks) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    subtasks.forEachIndexed { idx, sub ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("• $sub", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            IconButton(onClick = { subtasks.removeAt(idx) }) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Remove", modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = subtaskDraft,
+                            onValueChange = { subtaskDraft = it },
+                            placeholder = { Text("Subtask") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = {
+                                if (subtaskDraft.isNotBlank()) {
+                                    subtasks.add(subtaskDraft.trim())
+                                    subtaskDraft = ""
+                                }
+                            }),
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        IconButton(onClick = {
+                            if (subtaskDraft.isNotBlank()) {
+                                subtasks.add(subtaskDraft.trim())
+                                subtaskDraft = ""
+                            }
+                        }) {
+                            Icon(Icons.Rounded.Add, contentDescription = "Add subtask")
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // One row of small chips: Day · Time · List · Subtasks · Priority
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = selectedDueDate != null,
+                        onClick = { pickDueDate() },
+                        label = {
+                            val d = selectedDueDate ?: LocalDate.now()
+                            Text(
+                                when (d) {
+                                    LocalDate.now() -> "Today"
+                                    LocalDate.now().plusDays(1) -> "Tomorrow"
+                                    else -> d.format(DateTimeFormatter.ofPattern("EEE d"))
+                                }
+                            )
+                        }
+                    )
+                    FilterChip(
+                        selected = selectedReminderAt != null,
+                        onClick = {
+                            if (selectedReminderAt == null) pickReminderTime() else selectedReminderAt = null
+                        },
+                        label = {
+                            Text(
+                                selectedReminderAt?.let {
+                                    Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault())
+                                        .toLocalTime().format(DateTimeFormatter.ofPattern("h:mm a"))
+                                } ?: "Time"
+                            )
+                        }
+                    )
+                    val selectedList = lists.firstOrNull { it.id == selectedListId }
+                    FilterChip(
+                        selected = showListPicker,
+                        onClick = { showListPicker = !showListPicker },
+                        label = { Text(selectedList?.name ?: "List") }
+                    )
+                    FilterChip(
+                        selected = showSubtasks || subtasks.isNotEmpty(),
+                        onClick = { showSubtasks = !showSubtasks },
+                        label = { Text(if (subtasks.isEmpty()) "Subtasks" else "Subtasks (${subtasks.size})") }
+                    )
+                    FilterChip(
+                        selected = selectedPriority > 0,
+                        onClick = { selectedPriority = (selectedPriority + 1) % 4 },
+                        label = {
+                            Text(
+                                when (selectedPriority) {
+                                    3 -> "High"
+                                    2 -> "Med"
+                                    1 -> "Low"
+                                    else -> "Priority"
+                                }
+                            )
+                        }
+                    )
+                }
+
+                if (showListPicker && lists.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        lists.forEach { list ->
+                            FilterChip(
+                                selected = selectedListId == list.id,
+                                onClick = {
+                                    selectedListId = list.id
+                                    showListPicker = false
+                                },
+                                label = { Text("${list.emoji} ${list.name}") }
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("Cancel", color = colors.textSecondary)
+                    }
+                    Button(
+                        onClick = { submit(keepOpen = false) },
+                        enabled = title.isNotBlank(),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.accent,
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Text("Add")
+                    }
+                }
+            }
+        }
+    }
+}

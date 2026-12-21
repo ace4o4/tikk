@@ -1,0 +1,32 @@
+R_DEF: Internal format may change without notice
+local
+array bloop_tap_phrases
+array bloop_tick_phrases
+drawable ic_bloop_notification
+drawable ic_launcher_background
+drawable ic_launcher_foreground
+drawable ic_launcher_monochrome
+mipmap ic_launcher
+mipmap ic_launcher_round
+raw bloop_boop
+raw bloop_chime
+raw bloop_pop
+string app_name
+string bloop_about_tagline
+string bloop_origin_story
+string bloop_speech_done
+string bloop_speech_empty
+string bloop_speech_high
+string bloop_speech_low
+string bloop_speech_mid
+string bloop_speech_night
+string bloop_speech_overdue
+string bloop_speech_zero
+string onboarding_body_2
+string onboarding_body_3
+string onboarding_title_1
+string onboarding_title_2
+string onboarding_title_3
+string widget_description
+style Theme.Tikk
+xml tikk_widget_info

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="bloop_tap_phrases">
+        <item>Hehe 🫧</item>
+        <item>Hi friend!</item>
+        <item>You got this!</item>
+    </string-array>
+    <string-array name="bloop_tick_phrases">
+        <item>Yay!</item>
+        <item>One less!</item>
+        <item>Boop! ✓</item>
+        <item>Proud of you</item>
+    </string-array>
+    <string name="app_name">Tikk</string>
+    <string name="bloop_about_tagline">Free forever. No ads. Just you and me.</string>
+    <string name="bloop_origin_story">Bloop was born from the very first tick ✓ ever made in Tikk — a tiny drop of sky that fell into a to-do list. Every task you finish gives Bloop a little energy. When your whole list is done, Bloop finally gets to dance. Bloop doesn\'t care how big your tasks are — it just wants to see you move forward, one tick at a time.</string>
+    <string name="bloop_speech_done">All done! You\'re amazing 🎉</string>
+    <string name="bloop_speech_empty">Let\'s write your first task ✍️</string>
+    <string name="bloop_speech_high">Almost there! 💪</string>
+    <string name="bloop_speech_low">Nice start! Keep going</string>
+    <string name="bloop_speech_mid">You\'re in the flow 🌊</string>
+    <string name="bloop_speech_night">Rest well, see you tomorrow 🌙</string>
+    <string name="bloop_speech_overdue">No stress, we\'ll do it 💙</string>
+    <string name="bloop_speech_zero">Small steps count too 🌱</string>
+    <string name="onboarding_body_2">Watch your progress orb fill up as you finish tasks — and see Bloop cheer you on.</string>
+    <string name="onboarding_body_3">Tap + to add your first task. Everything stays 100% offline on your device.</string>
+    <string name="onboarding_title_1">Meet Bloop</string>
+    <string name="onboarding_title_2">Every tick matters</string>
+    <string name="onboarding_title_3">Ready to start?</string>
+    <string name="widget_description">Track your progress and tick off top tasks</string>
+    <style name="Theme.Tikk" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0E0E12</item>
+    </style>
+</resources>

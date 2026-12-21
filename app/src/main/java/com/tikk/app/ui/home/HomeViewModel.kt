@@ -1,0 +1,390 @@
+package com.tikk.app.ui.home
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.tikk.app.TikkApplication
+import com.tikk.app.data.db.TikkDatabase
+import com.tikk.app.data.entities.TaskList
+import com.tikk.app.data.entities.TaskWithSubtasks
+import com.tikk.app.data.preferences.AppSettings
+import com.tikk.app.domain.ProgressResult
+import com.tikk.app.domain.TaskProgressInput
+import com.tikk.app.ui.components.WeekCircleState
+import com.tikk.app.ui.components.WeekDayBubble
+import com.tikk.app.util.ReminderScheduler
+import com.tikk.app.widget.TikkWidgetUpdater
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.temporal.TemporalAdjusters
+import java.time.temporal.WeekFields
+import java.util.Locale
+
+data class DaySectionUi(
+    val date: LocalDate,
+    val dayNameUpper: String,
+    val dateFormatted: String,
+    val isToday: Boolean,
+    val isPast: Boolean,
+    val isFuture: Boolean,
+    val openTasks: List<TaskWithSubtasks>,
+    val completedTasks: List<TaskWithSubtasks>,
+    val progress: ProgressResult,
+    val is100PercentPast: Boolean
+)
+
+data class HomeUiState(
+    val userName: String = "",
+    val weekStart: LocalDate = LocalDate.now().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)),
+    val weekLabel: String = "",
+    val expandedDate: LocalDate? = LocalDate.now(),
+    val weekDays: List<DaySectionUi> = emptyList(),
+    val weekBubbles: List<WeekDayBubble> = emptyList(),
+    val todayProgress: ProgressResult = ProgressResult(0, 0, 0, 0f),
+    val currentStreak: Int = 0,
+    val bestStreak: Int = 0,
+    val doneThisMonth: Int = 0,
+    val totalAllTime: Int = 0,
+    val streakOnly100Percent: Boolean = false,
+    val lists: List<TaskList> = emptyList(),
+    val listColorMap: Map<Long, String> = emptyMap(),
+    val hasOverdue: Boolean = false,
+    val hapticsEnabled: Boolean = true,
+    val confettiEnabled: Boolean = true,
+    val soundsEnabled: Boolean = false,
+    val reduceMotion: Boolean = false,
+    val shouldTriggerConfetti: Boolean = false
+)
+
+class HomeViewModel(application: Application) : AndroidViewModel(application) {
+    private val app = application as TikkApplication
+    private val repository = app.container.repository
+    private val calculator = app.container.progressCalculator
+    private val preferences = app.container.userPreferences
+
+    private val selectedWeekStart = MutableStateFlow(
+        LocalDate.now().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+    )
+    private val expandedDate = MutableStateFlow<LocalDate?>(LocalDate.now())
+    private val confettiTrigger = MutableStateFlow(false)
+
+    private var lastDeletedSnapshot: TaskWithSubtasks? = null
+
+    init {
+        viewModelScope.launch {
+            repository.ensureDefaultLists()
+            repository.recordTodaySnapshot()
+        }
+    }
+
+    val uiState: StateFlow<HomeUiState> = combine(
+        repository.observeLists(),
+        repository.observeAllTasksWithSubtasks(),
+        preferences.settings,
+        selectedWeekStart,
+        combine(expandedDate, confettiTrigger) { exp, conf -> exp to conf }
+    ) { lists, allTasks, settings, weekStart, flags ->
+        val (expanded, showConfetti) = flags
+        val today = LocalDate.now()
+
+        val listColorMap = lists.associate { it.id to it.colorHex }
+
+        // Group tasks by effective date (dueDate ?: today for Today list, else dueDate ?: createdDate)
+        fun effectiveDate(item: TaskWithSubtasks): LocalDate {
+            return item.task.dueDate ?: if (item.task.listId == TikkDatabase.TODAY_LIST_ID) {
+                today
+            } else {
+                java.time.Instant.ofEpochMilli(item.task.createdAt)
+                    .atZone(java.time.ZoneId.systemDefault())
+                    .toLocalDate()
+            }
+        }
+
+        val tasksByDate = allTasks.groupBy { effectiveDate(it) }
+
+        val weekDays = (0L..6L).map { offset ->
+            val date = weekStart.plusDays(offset)
+            val dayTasks = tasksByDate[date].orEmpty()
+            val inputs = dayTasks.map {
+                TaskProgressInput(
+                    id = it.task.id,
+                    listId = it.task.listId,
+                    isDone = it.task.isDone,
+                    dueDate = it.task.dueDate,
+                    subtaskDoneStates = it.subtasks.map { s -> s.isDone }
+                )
+            }
+            val progress = calculator.calculate(inputs)
+            val open = dayTasks.filter { !it.task.isDone }.sortedBy { it.task.sortOrder }
+            val completed = dayTasks.filter { it.task.isDone }.sortedByDescending { it.task.completedAt ?: 0L }
+
+            DaySectionUi(
+                date = date,
+                dayNameUpper = date.dayOfWeek.name,
+                dateFormatted = date.format(DateTimeFormatter.ofPattern("d MMM yyyy")),
+                isToday = date == today,
+                isPast = date.isBefore(today),
+                isFuture = date.isAfter(today),
+                openTasks = open,
+                completedTasks = completed,
+                progress = progress,
+                is100PercentPast = date.isBefore(today) && progress.totalCount > 0 && progress.percentage == 100
+            )
+        }
+
+        val todayInputs = tasksByDate[today].orEmpty().map {
+            TaskProgressInput(
+                id = it.task.id,
+                listId = it.task.listId,
+                isDone = it.task.isDone,
+                dueDate = it.task.dueDate,
+                subtaskDoneStates = it.subtasks.map { s -> s.isDone }
+            )
+        }
+        val todayProgress = calculator.calculate(todayInputs)
+
+        // Streak calculation from completed tasks per date
+        fun dayQualifies(date: LocalDate): Boolean {
+            val dayTasks = tasksByDate[date].orEmpty()
+            if (dayTasks.isEmpty()) return false
+            return if (settings.streakOnly100Percent) {
+                dayTasks.all { it.task.isDone }
+            } else {
+                dayTasks.any { it.task.isDone }
+            }
+        }
+
+        val currentWeekMonday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val letters = listOf("M", "T", "W", "T", "F", "S", "S")
+        val weekBubbles = (0L..6L).map { idx ->
+            val date = currentWeekMonday.plusDays(idx)
+            val qualified = dayQualifies(date)
+            val state = when {
+                date == today && qualified -> WeekCircleState.TODAY_DONE
+                date == today -> WeekCircleState.TODAY_PENDING
+                date.isAfter(today) -> WeekCircleState.FUTURE
+                qualified -> WeekCircleState.COMPLETED
+                else -> WeekCircleState.MISSED
+            }
+            WeekDayBubble(date = date, letter = letters[idx.toInt()], state = state)
+        }
+
+        var currentStreak = 0
+        var cursor = if (dayQualifies(today)) {
+            currentStreak = 1
+            today.minusDays(1)
+        } else {
+            today.minusDays(1)
+        }
+        while (dayQualifies(cursor)) {
+            currentStreak++
+            cursor = cursor.minusDays(1)
+        }
+
+        // Best streak across all dates with tasks
+        val allDates = tasksByDate.keys.filter { dayQualifies(it) }.sorted()
+        var bestStreak = currentStreak
+        var run = 0
+        var prev: LocalDate? = null
+        for (d in allDates) {
+            run = if (prev != null && prev.plusDays(1) == d) run + 1 else 1
+            if (run > bestStreak) bestStreak = run
+            prev = d
+        }
+
+        val doneThisMonth = allTasks.count { item ->
+            if (!item.task.isDone) return@count false
+            val d = item.task.completedAt?.let {
+                java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+            } ?: effectiveDate(item)
+            d.year == today.year && d.month == today.month
+        }
+        val totalAllTime = allTasks.count { it.task.isDone }
+        val hasOverdue = allTasks.any { !it.task.isDone && it.task.dueDate != null && it.task.dueDate.isBefore(today) }
+
+        val weekOfYear = weekStart.get(WeekFields.of(Locale.getDefault()).weekOfWeekBasedYear())
+        val monthYear = weekStart.format(DateTimeFormatter.ofPattern("MMM yyyy")).uppercase(Locale.getDefault())
+        val weekLabel = "WEEK $weekOfYear · $monthYear"
+
+        HomeUiState(
+            userName = settings.userName,
+            weekStart = weekStart,
+            weekLabel = weekLabel,
+            expandedDate = expanded,
+            weekDays = weekDays,
+            weekBubbles = weekBubbles,
+            todayProgress = todayProgress,
+            currentStreak = currentStreak,
+            bestStreak = bestStreak,
+            doneThisMonth = doneThisMonth,
+            totalAllTime = totalAllTime,
+            streakOnly100Percent = settings.streakOnly100Percent,
+            lists = lists,
+            listColorMap = listColorMap,
+            hasOverdue = hasOverdue,
+            hapticsEnabled = settings.hapticsEnabled,
+            confettiEnabled = settings.confettiEnabled,
+            soundsEnabled = settings.soundsEnabled,
+            reduceMotion = settings.reduceMotion,
+            shouldTriggerConfetti = showConfetti
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = HomeUiState()
+    )
+
+    fun shiftWeek(deltaWeeks: Long) {
+        val next = selectedWeekStart.value.plusWeeks(deltaWeeks)
+        selectedWeekStart.value = next
+        val today = LocalDate.now()
+        expandedDate.value = if (!today.isBefore(next) && !today.isAfter(next.plusDays(6))) {
+            today
+        } else {
+            next
+        }
+    }
+
+    fun jumpToWeek(monday: LocalDate) {
+        selectedWeekStart.value = monday
+        val today = LocalDate.now()
+        expandedDate.value = if (!today.isBefore(monday) && !today.isAfter(monday.plusDays(6))) {
+            today
+        } else {
+            monday
+        }
+    }
+
+    fun toggleExpandedDay(date: LocalDate) {
+        expandedDate.value = if (expandedDate.value == date) null else date
+    }
+
+    fun expandToday() {
+        val today = LocalDate.now()
+        selectedWeekStart.value = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        expandedDate.value = today
+    }
+
+    fun addTask(
+        listId: Long,
+        title: String,
+        notes: String?,
+        dueDate: LocalDate?,
+        reminderAt: Long?,
+        priority: Int,
+        subtasks: List<String>
+    ) {
+        val targetDate = dueDate ?: expandedDate.value ?: LocalDate.now()
+        viewModelScope.launch {
+            val newId = repository.addTask(
+                listId = listId,
+                title = title,
+                notes = notes,
+                dueDate = targetDate,
+                reminderAt = reminderAt,
+                priority = priority,
+                subtaskTitles = subtasks
+            )
+            if (reminderAt != null) {
+                ReminderScheduler.schedule(app, newId, title, reminderAt)
+            }
+            TikkWidgetUpdater.requestUpdate(app)
+        }
+    }
+
+    fun addTaskInline(date: LocalDate, title: String) {
+        if (title.isBlank()) return
+        addTask(
+            listId = TikkDatabase.TODAY_LIST_ID,
+            title = title,
+            notes = null,
+            dueDate = date,
+            reminderAt = null,
+            priority = 0,
+            subtasks = emptyList()
+        )
+    }
+
+    fun toggleTaskDone(taskId: Long, isDone: Boolean) {
+        viewModelScope.launch {
+            repository.toggleTaskDone(taskId, isDone)
+            if (isDone) {
+                ReminderScheduler.cancel(app, taskId)
+                checkCelebration()
+            }
+            TikkWidgetUpdater.requestUpdate(app)
+        }
+    }
+
+    private suspend fun checkCelebration() {
+        val today = LocalDate.now()
+        val state = uiState.value
+        val todayDay = state.weekDays.firstOrNull { it.date == today } ?: return
+        val progress = todayDay.progress
+        if (progress.totalCount > 0 && progress.percentage == 100) {
+            val settings = preferences.settings.first()
+            val key = "${TikkDatabase.TODAY_LIST_ID}:$today"
+            if (settings.confettiEnabled && key !in settings.celebratedKeys) {
+                confettiTrigger.value = true
+                preferences.markCelebrated(TikkDatabase.TODAY_LIST_ID, today)
+            }
+        }
+    }
+
+    fun dismissConfetti() {
+        confettiTrigger.value = false
+    }
+
+    fun deleteTask(taskId: Long) {
+        viewModelScope.launch {
+            lastDeletedSnapshot = repository.deleteTask(taskId)
+            ReminderScheduler.cancel(app, taskId)
+            TikkWidgetUpdater.requestUpdate(app)
+        }
+    }
+
+    fun undoDelete() {
+        val snapshot = lastDeletedSnapshot ?: return
+        lastDeletedSnapshot = null
+        viewModelScope.launch {
+            repository.restoreTask(snapshot)
+            snapshot.task.reminderAt?.let {
+                if (!snapshot.task.isDone) {
+                    ReminderScheduler.schedule(app, snapshot.task.id, snapshot.task.title, it)
+                }
+            }
+            TikkWidgetUpdater.requestUpdate(app)
+        }
+    }
+
+    fun reorderTasks(orderedIds: List<Long>) {
+        viewModelScope.launch {
+            repository.reorderTasks(orderedIds)
+            TikkWidgetUpdater.requestUpdate(app)
+        }
+    }
+
+    fun moveTaskToDate(taskId: Long, targetDate: LocalDate) {
+        viewModelScope.launch {
+            val task = repository.getTaskById(taskId) ?: return@launch
+            repository.updateTask(task.copy(dueDate = targetDate))
+            TikkWidgetUpdater.requestUpdate(app)
+        }
+    }
+
+    class Factory(private val application: Application) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
+            return HomeViewModel(application) as T
+        }
+    }
+}
