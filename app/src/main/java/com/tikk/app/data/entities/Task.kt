@@ -16,7 +16,11 @@ import java.time.LocalDate
             onDelete = ForeignKey.CASCADE
         )
     ],
-    indices = [Index(value = ["listId"]), Index(value = ["dueDate"])]
+    indices = [
+        Index(value = ["listId"]),
+        Index(value = ["dueDate"]),
+        Index(value = ["isDone"])
+    ]
 )
 data class Task(
     @PrimaryKey(autoGenerate = true)
@@ -30,6 +34,7 @@ data class Task(
     val reminderAt: Long? = null,
     val priority: Int = 0, // 0 none, 1 low, 2 med, 3 high
     val sortOrder: Int = 0,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val planId: Long? = null,
+    val milestoneId: Long? = null
 )
-
