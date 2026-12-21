@@ -55,6 +55,7 @@ android {
 
     buildTypes {
         release {
+            resValue("string", "app_name", "Tikk")
             val relSigning = signingConfigs.getByName("release")
             if (relSigning.storeFile != null && relSigning.storeFile!!.exists()) {
                 signingConfig = relSigning
@@ -67,6 +68,9 @@ android {
             )
         }
         debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+            resValue("string", "app_name", "Tikk Dev")
             isMinifyEnabled = false
         }
     }

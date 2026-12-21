@@ -99,6 +99,13 @@ object AppUpdateManager {
             installedCode = currentCode
         )
 
+        if (BuildConfig.DEBUG) {
+            return@withContext UpdateCheckResult.UpToDate(
+                message = "Updates are disabled in debug builds.",
+                debugInfo = buildDebug()
+            )
+        }
+
         try {
             val conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 8000
@@ -199,6 +206,9 @@ object AppUpdateManager {
         release: UpdateReleaseInfo,
         onProgress: (Float) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
+        if (BuildConfig.DEBUG) {
+            return@withContext Result.failure(IllegalStateException("Updates are disabled in debug builds."))
+        }
         runCatching {
             val dir = File(context.cacheDir, "updates").apply { mkdirs() }
             val outFile = File(dir, "Tikk-${release.versionName}.apk")

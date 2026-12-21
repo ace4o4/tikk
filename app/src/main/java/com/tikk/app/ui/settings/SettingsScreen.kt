@@ -56,6 +56,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import com.tikk.app.BuildConfig
 import com.tikk.app.R
 import com.tikk.app.data.preferences.BloopStyle
 import com.tikk.app.data.preferences.RefreshRateMode
@@ -473,22 +474,31 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.labelLarge,
                             color = colors.accent
                         )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        AccentSwitchRow(
-                            title = "Auto-check weekly",
-                            subtitle = "Check GitHub Releases once a week",
-                            checked = uiState.settings.autoCheckUpdates,
-                            onCheckedChange = onAutoCheckUpdatesChange
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Button(
-                            onClick = onCheckForUpdates,
-                            enabled = !uiState.isCheckingUpdate,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = Color.White)
-                        ) {
-                            Text(if (uiState.isCheckingUpdate) "Checking…" else "Check for updates")
+                        if (!BuildConfig.DEBUG) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            AccentSwitchRow(
+                                title = "Auto-check weekly",
+                                subtitle = "Check GitHub Releases once a week",
+                                checked = uiState.settings.autoCheckUpdates,
+                                onCheckedChange = onAutoCheckUpdatesChange
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Button(
+                                onClick = onCheckForUpdates,
+                                enabled = !uiState.isCheckingUpdate,
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = Color.White)
+                            ) {
+                                Text(if (uiState.isCheckingUpdate) "Checking…" else "Check for updates")
+                            }
+                        } else {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = "Dev build — GitHub updates disabled",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.textSecondary
+                            )
                         }
                         Spacer(modifier = Modifier.height(10.dp))
                         val versionName = remember { AppUpdateManager.getCurrentVersionName(context) }
