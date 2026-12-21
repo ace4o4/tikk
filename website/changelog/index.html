@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Changelog — Tikk</title>
   <link rel="icon" type="image/svg+xml" href="../favicon.svg" />
+  <link rel="stylesheet" href="../src/styles/tikk.css" />
 </head>
 <body>
   <div class="bg-blobs" aria-hidden="true"><div class="blob blob-1"></div><div class="blob blob-2"></div></div>
@@ -16,7 +17,6 @@
     </div>
   </main>
   <script type="module">
-    import '../src/styles/tikk.css';
     import { fetchAllReleases } from '../src/lib/github';
     const root = document.getElementById('all-releases');
     fetchAllReleases(20).then((list) => {

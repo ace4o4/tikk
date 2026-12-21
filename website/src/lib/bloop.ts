@@ -1,9 +1,11 @@
 export type BloopMood = 'Sleepy' | 'Focused' | 'Cheering' | 'Celebrating';
+export type BloopAccessory = 'none' | 'crown' | 'nightcap' | 'pencil';
 
 export function mountBloopCanvas(
   canvas: HTMLCanvasElement,
   options: {
     initialMood?: BloopMood;
+    accessory?: BloopAccessory;
     speechEl?: HTMLElement | null;
     onDizzy?: () => void;
   } = {}
@@ -13,6 +15,7 @@ export function mountBloopCanvas(
 
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   let mood: BloopMood = options.initialMood || 'Focused';
+  const accessory: BloopAccessory = options.accessory || 'none';
   let phase = 0;
   let blinkTimer = 3.0;
   let blinkOpen = 1;
@@ -177,6 +180,55 @@ export function mountBloopCanvas(
     ctx.stroke();
 
     drawArm(bw * 0.44, H * 0.06, 0.3 - armAngle);
+
+    // Optional accessory (crown / nightcap / pencil)
+    if (accessory === 'crown') {
+      const cw = H * 0.28;
+      const ch = H * 0.17;
+      const baseY = -H * 0.45;
+      ctx.fillStyle = '#C9B8FF';
+      ctx.strokeStyle = '#9E8CFF';
+      ctx.lineWidth = Math.max(1.2, H * 0.015);
+      ctx.beginPath();
+      ctx.moveTo(-cw * 0.5, baseY);
+      ctx.lineTo(-cw * 0.55, baseY - ch * 0.85);
+      ctx.lineTo(-cw * 0.22, baseY - ch * 0.45);
+      ctx.lineTo(0, baseY - ch);
+      ctx.lineTo(cw * 0.22, baseY - ch * 0.45);
+      ctx.lineTo(cw * 0.55, baseY - ch * 0.85);
+      ctx.lineTo(cw * 0.5, baseY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (accessory === 'nightcap') {
+      ctx.fillStyle = '#5A74D8';
+      ctx.beginPath();
+      ctx.moveTo(-bw * 0.36, -H * 0.34);
+      ctx.quadraticCurveTo(0, -H * 0.72, bw * 0.44, -H * 0.42);
+      ctx.quadraticCurveTo(bw * 0.16, -H * 0.36, -bw * 0.36, -H * 0.34);
+      ctx.fill();
+      ctx.fillStyle = '#EAF2FF';
+      ctx.beginPath();
+      ctx.arc(bw * 0.46, -H * 0.42, H * 0.075, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (accessory === 'pencil') {
+      ctx.save();
+      ctx.translate(bw * 0.52, H * 0.06);
+      ctx.rotate(-0.55);
+      ctx.fillStyle = '#FFD166';
+      ctx.beginPath();
+      ctx.roundRect(-H * 0.04, -H * 0.24, H * 0.08, H * 0.30, H * 0.02);
+      ctx.fill();
+      ctx.fillStyle = '#3A3D52';
+      ctx.beginPath();
+      ctx.moveTo(-H * 0.04, -H * 0.24);
+      ctx.lineTo(0, -H * 0.32);
+      ctx.lineTo(H * 0.04, -H * 0.24);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
     ctx.restore();
     requestAnimationFrame(draw);
   };

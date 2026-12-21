@@ -1,9 +1,21 @@
-import './styles/tikk.css';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import Lenis from 'lenis';
 import { fetchLatestRelease, fetchAllReleases, FALLBACK_APK_URL } from './lib/github';
 import { mountBloopCanvas, type BloopMood } from './lib/bloop';
+import { mountFooterWordmark } from './lib/footerWordmark';
+
+// Reveal page content once fonts/styles are ready (max wait 800ms)
+const markReady = () => document.body.classList.add('ready');
+if (document.fonts && document.fonts.ready) {
+  Promise.race([
+    document.fonts.ready,
+    new Promise((res) => window.setTimeout(res, 800))
+  ]).then(markReady);
+} else {
+  markReady();
+}
+window.setTimeout(markReady, 800);
 
 gsap.registerPlugin(ScrollTrigger);
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -90,6 +102,7 @@ navLinks.forEach((link) => {
 });
 
 let lastScrollY = window.scrollY;
+const footerEl = document.querySelector('footer');
 window.addEventListener(
   'scroll',
   () => {
@@ -99,7 +112,8 @@ window.addEventListener(
     navBar?.classList.toggle('scrolled', y > 80);
     if (y > 220 && y - lastScrollY > 14) navWrap?.classList.add('hidden');
     else if (lastScrollY - y > 8 || y < 120) navWrap?.classList.remove('hidden');
-    mobileDlBar?.classList.toggle('show', y > 420);
+    const nearFooter = footerEl ? y + window.innerHeight >= footerEl.offsetTop + 40 : false;
+    mobileDlBar?.classList.toggle('show', y > 420 && !nearFooter);
     lastScrollY = y;
   },
   { passive: true }
@@ -141,17 +155,12 @@ navLinks.forEach((link) => {
   const metaEl = document.getElementById('dl-meta');
   const shaEl = document.getElementById('dl-sha');
   const badgeEl = document.getElementById('hero-badge-text');
-  const navDl = document.getElementById('nav-dl-btn');
 
   if (latest) {
     dlBtns.forEach((a) => { a.href = latest.apkUrl; });
     if (metaEl) metaEl.textContent = `Free · ${latest.sizeLabel} · Android 8.0+ · ${latest.tagName}`;
     if (shaEl) shaEl.textContent = latest.sha256 || 'Published in GitHub release notes.';
     if (badgeEl) badgeEl.textContent = `New · ${latest.tagName} — What's new →`;
-    if (navDl) {
-      navDl.addEventListener('mouseenter', () => { navDl.textContent = latest.tagName; });
-      navDl.addEventListener('mouseleave', () => { navDl.textContent = 'Download'; });
-    }
   } else {
     dlBtns.forEach((a) => { a.href = FALLBACK_APK_URL; });
   }
@@ -205,6 +214,20 @@ const meetBloop = (document.getElementById('meet-bloop-canvas') as HTMLCanvasEle
       speechEl: document.getElementById('meet-bloop-speech')
     })
   : null;
+
+// Section Bloops with distinct moods & accessories
+const storyBloopEl = document.getElementById('story-bloop') as HTMLCanvasElement | null;
+const storyBloop = storyBloopEl ? mountBloopCanvas(storyBloopEl, { initialMood: 'Focused', accessory: 'pencil' }) : null;
+const bentoCrownEl = document.getElementById('bento-crown-bloop') as HTMLCanvasElement | null;
+if (bentoCrownEl) mountBloopCanvas(bentoCrownEl, { initialMood: 'Celebrating', accessory: 'crown' });
+const bentoSleepEl = document.getElementById('bento-sleep-bloop') as HTMLCanvasElement | null;
+if (bentoSleepEl) mountBloopCanvas(bentoSleepEl, { initialMood: 'Sleepy', accessory: 'nightcap' });
+const weekBloopEl = document.getElementById('week-bloop') as HTMLCanvasElement | null;
+if (weekBloopEl) mountBloopCanvas(weekBloopEl, { initialMood: 'Focused' });
+const installBloopEl = document.getElementById('install-bloop') as HTMLCanvasElement | null;
+if (installBloopEl) mountBloopCanvas(installBloopEl, { initialMood: 'Cheering' });
+const faqBloopEl = document.getElementById('faq-bloop') as HTMLCanvasElement | null;
+if (faqBloopEl) mountBloopCanvas(faqBloopEl, { initialMood: 'Focused' });
 
 document.querySelectorAll<HTMLButtonElement>('[data-mood]').forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -270,15 +293,17 @@ const setChapter = (idx: number) => {
   const nextSrc = storyCards[idx]?.dataset.img;
   if (storyImg && nextSrc && !storyImg.src.endsWith(nextSrc.replace('./', ''))) {
     storyImg.src = nextSrc;
+    storyBloop?.pop();
   }
 };
 storyCards.forEach((c, idx) => c.addEventListener('click', () => setChapter(idx)));
 
-if (!reducedMotion && window.innerWidth >= 1024 && document.getElementById('story')) {
+if (!reducedMotion && document.getElementById('story')) {
+  const isDesktop = window.innerWidth >= 1024;
   ScrollTrigger.create({
     trigger: '#story',
-    start: 'top 12%',
-    end: '+=1400',
+    start: isDesktop ? 'top 10%' : 'top 8%',
+    end: isDesktop ? '+=1600' : '+=1200',
     pin: true,
     onUpdate: (self) => {
       const idx = Math.min(3, Math.floor(self.progress * 4));
@@ -445,6 +470,9 @@ document.querySelectorAll<HTMLButtonElement>('.faq-btn').forEach((btn) => {
 });
 
 // Footer Bloop writing Harish's signature on scroll-in
+const footerWordmarkEl = document.getElementById('footer-wordmark');
+if (footerWordmarkEl) mountFooterWordmark(footerWordmarkEl);
+
 const sigEl = document.getElementById('footer-sig');
 const footerBloopEl = document.getElementById('footer-bloop') as HTMLCanvasElement | null;
 const footerBloop = footerBloopEl ? mountBloopCanvas(footerBloopEl, { initialMood: 'Focused' }) : null;
