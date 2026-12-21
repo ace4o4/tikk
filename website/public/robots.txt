@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://ace4o4.github.io/tikk/sitemap.xml

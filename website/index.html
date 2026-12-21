@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tikk — A calm to-do app with progress &amp; streaks</title>
+  <meta name="description" content="A calm, beautiful Android to-do app with live progress, streaks, plans, and a tiny clay friend named Bloop. Free forever, no ads, no tracking." />
+  <link rel="canonical" href="https://ace4o4.github.io/tikk/" />
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png" />
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Tikk — A calm to-do app with progress &amp; streaks" />
+  <meta property="og:description" content="One tick at a time. Free forever, no ads, no tracking, works offline." />
+  <meta property="og:url" content="https://ace4o4.github.io/tikk/" />
+  <meta property="og:image" content="https://ace4o4.github.io/tikk/og-image.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Tikk — A calm to-do app with progress &amp; streaks" />
+  <meta name="twitter:description" content="One tick at a time. Free forever, no ads, no tracking, works offline." />
+  <meta name="twitter:image" content="https://ace4o4.github.io/tikk/og-image.png" />
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "Tikk",
+    "operatingSystem": "Android",
+    "applicationCategory": "ProductivityApplication",
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+    "url": "https://ace4o4.github.io/tikk/",
+    "downloadUrl": "https://github.com/ace4o4/tikk/releases/latest/download/Tikk.apk"
+  }
+  </script>
+</head>
+<body>
+  <div class="bg-blobs" aria-hidden="true">
+    <div class="blob blob-1"></div>
+    <div class="blob blob-2"></div>
+    <div class="blob blob-3"></div>
+  </div>
+  <div class="grain-overlay" aria-hidden="true"></div>
+  <div id="cursor-blob" class="cursor-blob" aria-hidden="true"></div>
+
+  <!-- 1. First-visit intro (liquid drop -> splash -> Bloop -> typed TIKK) -->
+  <div id="intro-overlay" class="intro-overlay" role="dialog" aria-label="Tikk intro">
+    <div style="position:relative;display:flex;align-items:center;justify-content:center;">
+      <div class="intro-drop"></div>
+      <div class="intro-ring"></div>
+      <canvas id="intro-bloop" width="120" height="120" style="width:120px;height:120px;opacity:0;transition:opacity 240ms ease 260ms;"></canvas>
+    </div>
+    <div class="intro-word" aria-label="TIKK">
+      <span>T</span><span>I</span><span>K</span><span>K</span><div class="intro-caret"></div>
+    </div>
+  </div>
+
+  <!-- 2. Animated floating liquid-glass navbar -->
+  <header id="nav-wrap" class="nav-wrap">
+    <nav id="nav-bar" class="glass pill nav-bar" aria-label="Primary">
+      <a href="./" class="nav-brand">
+        <canvas id="nav-bloop" width="32" height="32" style="width:32px;height:32px;"></canvas>
+        <span>Tikk</span>
+      </a>
+      <div id="nav-links" class="nav-links">
+        <div id="nav-lens" class="nav-lens" aria-hidden="true"></div>
+        <a class="nav-link active" href="#features" data-sec="features">Features</a>
+        <a class="nav-link" href="#bloop" data-sec="bloop">Bloop</a>
+        <a class="nav-link" href="#install" data-sec="install">Install</a>
+        <a class="nav-link" href="#faq" data-sec="faq">FAQ</a>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;">
+        <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle theme">
+          <svg id="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" style="display:none"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          <svg id="icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"/></svg>
+        </button>
+        <a id="nav-dl-btn" data-download-apk href="https://github.com/ace4o4/tikk/releases/latest/download/Tikk.apk" class="btn btn-accent btn-sm">Download</a>
+        <button id="menu-open" class="icon-btn nav-menu-btn" type="button" aria-label="Open menu">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+      </div>
+      <div id="nav-water-line" class="nav-water-line" aria-hidden="true"></div>
+    </nav>
+  </header>
+
+  <!-- Mobile glass menu sheet -->
+  <div id="mobile-sheet" class="mobile-sheet" aria-hidden="true">
+    <button id="menu-close" class="icon-btn" type="button" aria-label="Close menu" style="position:absolute;top:24px;right:24px;">✕</button>
+    <a href="#features">Features</a>
+    <a href="#bloop">Bloop</a>
+    <a href="#install">Install</a>
+    <a href="#faq">FAQ</a>
+    <a href="./changelog/">Changelog</a>
+    <a href="./privacy/">Privacy</a>
+  </div>
+
+  <!-- Sticky mobile bottom download bar (< 640px) -->
+  <div id="mobile-dl-bar" class="glass pill mobile-dl-bar">
+    <span style="font-size:14px;font-weight:600;padding-left:8px;">Get Tikk for Android</span>
+    <a data-download-apk href="https://github.com/ace4o4/tikk/releases/latest/download/Tikk.apk" class="btn btn-accent btn-sm">Download</a>
+  </div>
+
+  <main class="container">
+    <!-- 3. 12-column Hero -->
+    <section id="hero" class="hero">
+      <div class="hero-left">
+        <a id="hero-badge" href="./changelog/" class="glass pill" style="display:inline-flex;align-items:center;gap:8px;padding:6px 14px;font-size:13px;font-weight:600;color:var(--text);text-decoration:none;margin-bottom:14px;">
+          <span style="width:7px;height:7px;border-radius:50%;background:var(--accent);"></span>
+          <span id="hero-badge-text">New · v1.0.2 — What's new →</span>
+        </a>
+        <h1 class="display hero-title">TIKK</h1>
+        <p class="hero-sub">One tick at a time.</p>
+        <p class="muted" style="max-width:500px;margin:0;">A calm, beautiful to-do app with live progress, streaks, plans, and a tiny clay friend named Bloop.</p>
+
+        <div class="cta-row">
+          <a data-download-apk href="https://github.com/ace4o4/tikk/releases/latest/download/Tikk.apk" class="btn btn-accent">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+            Download for Android
+          </a>
+          <a href="#demo" class="btn btn-ghost">See how it works</a>
+        </div>
+
+        <div id="dl-meta" class="muted tnum" style="font-size:13px;margin-top:10px;">Free · 8 MB · Android 8.0+ · v1.0.2</div>
+
+        <details style="margin-top:10px;font-size:13px;" class="muted">
+          <summary style="cursor:pointer;">Verify download (SHA-256)</summary>
+          <code id="dl-sha" style="display:block;margin-top:6px;word-break:break-all;font-size:12px;">Published in GitHub release notes.</code>
+        </details>
+
+        <div class="trust-row">
+          <span class="trust-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M20 6L9 17l-5-5"/></svg> Free forever</span>
+          <span class="trust-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/></svg> No ads</span>
+          <span class="trust-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><rect x="4" y="11" width="16" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg> No tracking</span>
+          <span class="trust-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M12 2a10 10 0 1 0 10 10"/></svg> Works offline</span>
+        </div>
+      </div>
+
+      <div id="hero-right" class="hero-right">
+        <div class="hero-orb" aria-hidden="true"></div>
+
+        <div id="hero-chip-streak" class="glass parallax-chip chip-streak" data-depth="24">
+          <span style="color:#FF7A3D;">●</span> 23-day streak
+        </div>
+        <div id="hero-chip-today" class="glass parallax-chip chip-today" data-depth="-20">
+          <span style="color:var(--accent);">●</span> 70% today
+        </div>
+
+        <div id="hero-phone" class="phone-3d">
+          <img src="./screenshots/home-light.webp" alt="Tikk Home screen" width="360" height="780" />
+          <div class="hero-bloop">
+            <div id="hero-bloop-speech" class="glass pill" style="opacity:0;transition:opacity 200ms;padding:4px 10px;font-size:12px;font-weight:600;margin-bottom:2px;text-align:center;"></div>
+            <canvas id="hero-bloop-canvas" width="110" height="110" style="width:110px;height:110px;" aria-label="Bloop waving"></canvas>
+          </div>
+        </div>
+
+        <div class="glass qr-card" aria-label="QR code to download Tikk APK">
+          <div style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg>
+            Scan to download
+          </div>
+          <img src="./qr-download.svg" alt="QR code opening Tikk GitHub Releases" width="132" height="132" />
+          <div class="muted" style="font-size:11px;line-height:1.3;">Opens Tikk Releases on GitHub</div>
+        </div>
+      </div>
+    </section>
+
+    <svg class="wave-div" viewBox="0 0 1200 36" preserveAspectRatio="none" aria-hidden="true"><path d="M0,18 C300,36 900,0 1200,18" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+
+    <!-- 4. Scroll Storytelling — Pinned Phone -->
+    <section id="story" style="padding:56px 0;">
+      <h2 class="display section-title" style="text-align:center;margin-bottom:32px;">BUILT FOR YOUR DAY</h2>
+      <div class="story-grid">
+        <div class="story-chapters">
+          <div class="glass story-card active" data-chapter="0" data-img="./screenshots/home-light.webp">
+            <div class="display" style="font-size:28px;">1. WRITE IT DOWN</div>
+            <p class="muted" style="margin:6px 0 0;">Quick inline add keeps your day effortless and focused.</p>
+          </div>
+          <div class="glass story-card" data-chapter="1" data-img="./screenshots/island.webp">
+            <div class="display" style="font-size:28px;">2. TICK IT OFF</div>
+            <p class="muted" style="margin:6px 0 0;">Status Island drops in smoothly and fills with water progress.</p>
+          </div>
+        </div>
+
+        <div class="story-phone-wrap">
+          <div>
+            <div class="phone-3d" style="transform:none;">
+              <img id="story-phone-img" src="./screenshots/home-light.webp" alt="Tikk app feature preview" width="360" height="780" loading="lazy" />
+            </div>
+            <div class="story-dots" aria-hidden="true">
+              <span class="story-dot active"></span><span class="story-dot"></span><span class="story-dot"></span><span class="story-dot"></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="story-chapters">
+          <div class="glass story-card" data-chapter="2" data-img="./screenshots/stats.webp">
+            <div class="display" style="font-size:28px;">3. KEEP THE STREAK</div>
+            <p class="muted" style="margin:6px 0 0;">Week, month, and year heat maps celebrate consistency.</p>
+          </div>
+          <div class="glass story-card" data-chapter="3" data-img="./screenshots/plans.webp">
+            <div class="display" style="font-size:28px;">4. PLAN BIG THINGS</div>
+            <p class="muted" style="margin:6px 0 0;">Break big goals into milestones and schedule them onto days.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. Interactive "Try a tick" Demo -->
+    <section id="demo" style="padding:56px 0;">
+      <h2 class="display section-title" style="text-align:center;">TRY A TICK</h2>
+      <p class="muted" style="text-align:center;max-width:520px;margin:8px auto 0;">Tap a task below (or press Space/Enter) to feel the Status Island.</p>
+      <div class="glass demo-phone">
+        <div class="demo-island-slot">
+          <div id="demo-island" class="demo-island" aria-live="polite">
+            <div class="demo-island-content">
+              <canvas id="demo-island-bloop" width="36" height="36" style="width:36px;height:36px;flex-shrink:0;"></canvas>
+              <div style="flex:1;min-width:0;">
+                <div id="demo-island-title" style="font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Done</div>
+                <div style="display:flex;align-items:center;gap:8px;margin-top:4px;">
+                  <div class="water-track"><canvas id="demo-water-canvas" style="width:100%;height:100%;display:block;"></canvas></div>
+                  <span id="demo-island-pct" class="tnum" style="font-size:12px;color:var(--secondary);">Today · 25%</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <div>
+            <div class="display" style="font-size:30px;color:var(--accent);">MONDAY</div>
+            <div class="muted" style="font-size:12px;">21 Dec · Today</div>
+          </div>
+          <span class="pill" style="background:var(--text);color:var(--bg);font-size:10px;font-weight:700;padding:5px 10px;">WEEK 52</span>
+        </div>
+        <div style="height:2px;border-radius:999px;background:var(--divider);margin-bottom:14px;overflow:hidden;">
+          <div id="demo-thin-bar" style="width:25%;height:100%;background:var(--accent);opacity:0.7;transition:width 360ms var(--ease-pop);"></div>
+        </div>
+        <div id="demo-task-list"></div>
+        <div id="demo-complete" class="glass" style="display:none;padding:14px;text-align:center;border-radius:18px;margin-top:8px;">
+          <strong>Day complete!</strong> <span class="muted">100% — Bloop is dancing.</span>
+        </div>
+        <div style="text-align:center;margin-top:10px;">
+          <button id="demo-reset" type="button" style="background:none;border:0;color:var(--accent);font-size:13px;font-weight:600;cursor:pointer;">Reset demo</button>
+        </div>
+      </div>
+    </section>
+
+    <svg class="wave-div" viewBox="0 0 1200 36" preserveAspectRatio="none" aria-hidden="true"><path d="M0,18 C300,0 900,36 1200,18" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+
+    <!-- 6. Features Bento Grid (gapless 4x2) -->
+    <section id="features" style="padding:56px 0;">
+      <h2 class="display section-title">DESIGNED FOR CALM</h2>
+      <div class="bento">
+        <article class="glass bento-card area-progress">
+          <div class="feature-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M12 20V10M18 20V4M6 20v-4"/></svg></div>
+          <h3 class="display" style="font-size:28px;">PROGRESS YOU CAN SEE</h3>
+          <p class="muted" style="margin:6px 0 14px;">Every tick fills today's live progress bar — subtasks included.</p>
+          <div class="water-track" style="height:10px;"><div style="width:74%;height:100%;background:linear-gradient(90deg,#9CC3FF,#5B7CFF,#B8A6FF);border-radius:999px;"></div></div>
+        </article>
+        <article class="glass bento-card area-streaks">
+          <div class="feature-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M12 3c2 4 6 6 6 11a6 6 0 1 1-12 0c0-3 2-6 4-8 0 2 1 3 2 3z"/></svg></div>
+          <h3 class="display" style="font-size:28px;">STREAKS THAT MOTIVATE</h3>
+          <p class="muted" style="margin:6px 0 18px;">Gentle daily streaks with a weekly flame row — never guilt-tripping.</p>
+          <div class="week-dots" style="flex-wrap:wrap;">
+            <span class="week-dot lit">M</span><span class="week-dot lit">T</span><span class="week-dot lit">W</span><span class="week-dot lit">T</span><span class="week-dot lit">F</span>
+          </div>
+        </article>
+        <article class="glass bento-card area-reminders">
+          <div class="feature-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/></svg></div>
+          <h3 class="display" style="font-size:24px;">REMINDERS</h3>
+          <p class="muted" style="margin:4px 0 0;font-size:15px;">Local alarms with quiet hours.</p>
+        </article>
+        <article class="glass bento-card area-plans">
+          <div class="feature-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg></div>
+          <h3 class="display" style="font-size:24px;">PLANS</h3>
+          <p class="muted" style="margin:4px 0 0;font-size:15px;">Break big goals into milestones.</p>
+        </article>
+        <article class="glass bento-card area-backup">
+          <div class="feature-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4"/><rect x="4" y="17" width="16" height="4" rx="1.5"/></svg></div>
+          <h3 class="display" style="font-size:24px;">BACKUP</h3>
+          <p class="muted" style="margin:4px 0 0;font-size:15px;">Encrypted <code>.tikk</code> archives.</p>
+        </article>
+        <article class="glass bento-card area-private">
+          <div class="feature-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><rect x="4" y="11" width="16" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div>
+          <h3 class="display" style="font-size:24px;">PRIVATE</h3>
+          <p class="muted" style="margin:4px 0 0;font-size:15px;">Zero tracking, works offline.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- 7. Your Week Section -->
+    <section style="padding:56px 0;">
+      <div class="marquee-wrap" aria-hidden="true">
+        <div class="marquee-track">READ 10 PAGES · WALK THE DOG · GYM · DESIGN · GROCERIES · JOURNAL · READ 10 PAGES · WALK THE DOG · GYM · DESIGN · GROCERIES · JOURNAL · </div>
+      </div>
+      <h2 class="display section-title">YOUR WEEK</h2>
+      <div class="glass days-stack" style="margin-top:16px;">
+        <div class="day-row today"><div><div class="day-name">MONDAY</div><div class="muted" style="font-size:14px;">Today · 3 of 4 done</div></div><span class="tnum" style="font-weight:700;">75%</span></div>
+        <div class="day-row"><div class="day-name">TUESDAY</div><span class="muted tnum">0/3</span></div>
+        <div class="day-row"><div class="day-name">WEDNESDAY</div><span class="muted tnum">0/2</span></div>
+        <div class="day-row past"><div class="day-name">SUNDAY</div><span class="tnum">4/4</span></div>
+      </div>
+    </section>
+
+    <!-- 8. Meet Bloop -->
+    <section id="bloop" style="padding:56px 0;">
+      <div class="glass" style="padding:32px;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:24px;align-items:center;">
+        <div style="text-align:center;">
+          <div id="meet-bloop-speech" class="glass pill" style="opacity:0;transition:opacity 200ms;display:inline-block;padding:6px 14px;font-size:13px;font-weight:600;margin-bottom:6px;"></div>
+          <canvas id="meet-bloop-canvas" width="220" height="220" style="width:220px;height:220px;margin:0 auto;display:block;cursor:pointer;" aria-label="Interactive Bloop"></canvas>
+        </div>
+        <div>
+          <h2 class="display section-title" style="font-size:clamp(34px,5vw,56px);">MEET BLOOP</h2>
+          <p class="muted">Born from the very first tick ever made in Tikk — a tiny drop of sky that fell into a to-do list. Every task you finish gives Bloop energy; finish your list and Bloop dances.</p>
+          <div class="chips" role="group" aria-label="Bloop mood selector">
+            <button type="button" class="chip" data-mood="Sleepy">Sleepy</button>
+            <button type="button" class="chip active" data-mood="Focused">Focused</button>
+            <button type="button" class="chip" data-mood="Cheering">Cheering</button>
+            <button type="button" class="chip" data-mood="Celebrating">Celebrating</button>
+          </div>
+          <p class="muted" style="font-size:13px;margin:0;">Psst: tap Bloop 10 times quickly.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 9. Social Proof (Real GitHub numbers only; hidden if API fails) -->
+    <section id="social-proof" style="display:none;padding:36px 0;">
+      <div class="grid-3">
+        <div class="glass feature-card" style="text-align:center;">
+          <div id="stat-downloads" class="display tnum" style="font-size:52px;color:var(--accent);">0</div>
+          <div class="muted">Downloads</div>
+        </div>
+        <div class="glass feature-card" style="text-align:center;">
+          <div id="stat-releases" class="display tnum" style="font-size:52px;">0</div>
+          <div class="muted">Releases</div>
+        </div>
+        <div class="glass feature-card" style="text-align:center;">
+          <div class="display tnum" style="font-size:52px;">₹0</div>
+          <div class="muted">Price · Free forever</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 10. Install, FAQ, Changelog -->
+    <section id="install" style="padding:56px 0;">
+      <h2 class="display section-title">HOW TO INSTALL</h2>
+      <div class="stepper">
+        <div class="glass feature-card"><strong>1. Download</strong><p class="muted" style="margin:6px 0 0;font-size:14px;">Tap Download for the latest signed APK.</p></div>
+        <div class="glass feature-card"><strong>2. Open APK</strong><p class="muted" style="margin:6px 0 0;font-size:14px;">Open it from your browser or Files app.</p></div>
+        <div class="glass feature-card"><strong>3. Allow source</strong><p class="muted" style="margin:6px 0 0;font-size:14px;">Enable "Install unknown apps" once.</p></div>
+        <div class="glass feature-card"><strong>4. Play Protect</strong><p class="muted" style="margin:6px 0 0;font-size:14px;">Tap "More details" → "Install anyway".</p></div>
+        <div class="glass feature-card"><strong>5. Open Tikk</strong><p class="muted" style="margin:6px 0 0;font-size:14px;">Your data stays safe across updates.</p></div>
+      </div>
+    </section>
+
+    <section id="faq" style="padding:56px 0;">
+      <h2 class="display section-title">FAQ</h2>
+      <div class="glass" style="padding:12px 24px;margin-top:20px;">
+        <div class="faq-item"><button class="faq-btn" aria-expanded="false">Is it really free?<span class="faq-sign">+</span></button><div class="faq-panel">Yes. Tikk is 100% free with no ads, no subscriptions, and no locked features.</div></div>
+        <div class="faq-item"><button class="faq-btn" aria-expanded="false">Why isn't it on Play Store?<span class="faq-sign">+</span></button><div class="faq-panel">Publishing directly via GitHub Releases keeps Tikk independent, zero-tracker, and instant to update.</div></div>
+        <div class="faq-item"><button class="faq-btn" aria-expanded="false">Is it safe?<span class="faq-sign">+</span></button><div class="faq-panel">Every release APK is built in CI, signed with the same release key, and verified by SHA-256.</div></div>
+        <div class="faq-item"><button class="faq-btn" aria-expanded="false">Will I lose my data when updating?<span class="faq-sign">+</span></button><div class="faq-panel">No. Updating over an existing install keeps all tasks, streaks, plans, and secrets intact.</div></div>
+        <div class="faq-item"><button class="faq-btn" aria-expanded="false">Which Android versions are supported?<span class="faq-sign">+</span></button><div class="faq-panel">Android 8.0 (Oreo) and newer, with 120 Hz adaptive refresh support on modern displays.</div></div>
+        <div class="faq-item"><button class="faq-btn" aria-expanded="false">How do I back up and restore?<span class="faq-sign">+</span></button><div class="faq-panel">Go to Settings → Backup &amp; Restore to export an encrypted <code>.tikk</code> archive or enable daily auto-backups.</div></div>
+      </div>
+    </section>
+
+    <section style="padding:56px 0;">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:12px;">
+        <h2 class="display section-title">CHANGELOG</h2>
+        <a href="./changelog/" style="color:var(--accent);font-weight:600;text-decoration:none;">Full changelog →</a>
+      </div>
+      <div id="changelog-preview" class="grid-3">
+        <article class="glass feature-card"><strong>v1.0.2</strong><p class="muted" style="margin:6px 0 0;">Status Island rewrite, Tikk Dev separation, dynamic 120 Hz refresh rate.</p></article>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      <div id="footer-wordmark" class="footer-wordmark" aria-hidden="true">TIKK</div>
+      <div class="glass" style="padding:20px 26px;margin-top:24px;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:20px;">
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;gap:18px;font-size:14px;font-weight:500;">
+            <a href="https://github.com/ace4o4/tikk" style="color:var(--text);text-decoration:none;">GitHub</a>
+            <a href="./privacy/" style="color:var(--text);text-decoration:none;">Privacy</a>
+            <a href="./changelog/" style="color:var(--text);text-decoration:none;">Changelog</a>
+          </div>
+          <div class="muted" style="font-size:12px;">Free forever · No ads · No tracking</div>
+        </div>
+        <div style="text-align:right;">
+          <svg id="footer-sig" class="sig-svg" viewBox="0 0 320 90" fill="none" aria-label="Harish signature">
+            <path d="M 28 66 C 32 40 38 18 42 16 C 38 36 32 56 30 68 M 32 46 C 46 42 60 38 72 34 C 70 22 76 14 78 16 C 72 36 66 56 64 68 C 70 58 78 46 86 48 C 92 50 86 64 94 64 C 102 64 108 50 114 46 C 110 56 110 64 118 64 C 126 64 132 50 136 46 C 138 54 136 64 144 64 C 152 64 156 50 158 46 C 160 54 160 64 168 64 C 176 64 182 50 186 46 C 190 54 184 66 178 68 C 172 68 182 54 196 48 C 204 42 210 26 214 14 C 208 36 204 54 202 66 C 210 54 220 46 228 48 C 234 50 228 64 238 64 C 254 64 276 58 298 54" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <div class="muted" style="font-size:13px;">Made with care by Harish</div>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

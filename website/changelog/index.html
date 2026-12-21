@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Changelog — Tikk</title>
+  <link rel="icon" type="image/svg+xml" href="../favicon.svg" />
+</head>
+<body>
+  <div class="bg-blobs" aria-hidden="true"><div class="blob blob-1"></div><div class="blob blob-2"></div></div>
+  <main class="container" style="padding:56px 24px;max-width:860px;">
+    <a href="../" style="color:var(--accent);text-decoration:none;font-weight:600;">← Back to Tikk</a>
+    <h1 class="display section-title" style="margin-top:20px;">CHANGELOG</h1>
+    <div id="all-releases" style="display:grid;gap:16px;margin-top:24px;">
+      <div class="glass" style="padding:24px;">Loading releases from GitHub…</div>
+    </div>
+  </main>
+  <script type="module">
+    import '../src/styles/tikk.css';
+    import { fetchAllReleases } from '../src/lib/github';
+    const root = document.getElementById('all-releases');
+    fetchAllReleases(20).then((list) => {
+      if (!root) return;
+      if (list.length === 0) {
+        root.innerHTML = '<div class="glass" style="padding:24px;">No releases found yet. Check back soon!</div>';
+        return;
+      }
+      root.innerHTML = list.map((r) => `
+        <article class="glass" style="padding:24px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+            <strong style="font-size:20px;">${r.tagName}</strong>
+            <span class="muted">${r.publishedAt} · ${r.sizeLabel}</span>
+          </div>
+          <pre style="margin:0;white-space:pre-wrap;font-family:inherit;color:var(--secondary);">${r.notes}</pre>
+          <div style="margin-top:14px;"><a class="btn btn-accent btn-sm" href="${r.apkUrl}">Download APK</a></div>
+        </article>
+      `).join('');
+    });
+  </script>
+</body>
+</html>
+

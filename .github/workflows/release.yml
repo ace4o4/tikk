@@ -72,6 +72,7 @@ jobs:
           fi
           OUT_APK="Tikk-${VERSION}.apk"
           cp "$SRC_APK" "$OUT_APK"
+          cp "$SRC_APK" "Tikk.apk"
           SHA256=$(sha256sum "$OUT_APK" | awk '{print $1}')
           echo "apk=$OUT_APK" >> "$GITHUB_OUTPUT"
           echo "sha256=$SHA256" >> "$GITHUB_OUTPUT"
@@ -100,6 +101,8 @@ jobs:
           tag_name: ${{ github.ref_name }}
           name: Tikk ${{ steps.version.outputs.version }}
           body_path: release_notes.md
-          files: ${{ steps.artifact.outputs.apk }}
+          files: |
+            ${{ steps.artifact.outputs.apk }}
+            Tikk.apk
           draft: false
           prerelease: false
