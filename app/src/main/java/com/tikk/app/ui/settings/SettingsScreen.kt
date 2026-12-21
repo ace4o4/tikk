@@ -4,6 +4,9 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -13,8 +16,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -29,6 +35,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,17 +45,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.tikk.app.R
+import com.tikk.app.ui.icons.AppIcons
+import com.tikk.app.ui.icons.TikkIcon
 import com.tikk.app.ui.mascot.Bloop
 import com.tikk.app.ui.mascot.BloopMood
 import com.tikk.app.ui.mascot.BloopReaction
 import com.tikk.app.ui.mascot.rememberBloopController
+import com.tikk.app.ui.theme.DangerRed
 import com.tikk.app.ui.theme.LocalTikkColors
 import com.tikk.app.ui.theme.ThemeMode
+import com.tikk.app.util.NotificationChannels
 import com.tikk.app.util.NotificationManagerHelper
+import kotlinx.coroutines.delay
 import java.time.LocalDate
 
 @Composable
@@ -67,20 +81,35 @@ fun SettingsScreen(
     onMissedTasksChange: (Boolean) -> Unit,
     onPlanDeadlinesChange: (Boolean) -> Unit,
     onOpenPlayground: () -> Unit,
-    onExportBackup: (android.net.Uri) -> Unit,
-    onRestoreBackup: (android.net.Uri) -> Unit,
+    onOpenBackupRestore: () -> Unit,
     onExportCrashLog: (android.net.Uri) -> Unit,
+    onClearCompleted: () -> Unit = {},
+    onDeleteAllPlans: () -> Unit = {},
+    onResetApp: () -> Unit = {},
     onClearStatus: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val colors = LocalTikkColors.current
     val snackbarHostState = remember { SnackbarHostState() }
+
     var nameDraft by remember(uiState.settings.userName) { mutableStateOf(uiState.settings.userName) }
+    var nameSavedCheck by remember { mutableStateOf(false) }
+    var showResetDialog by remember { mutableStateOf(false) }
+    var resetConfirmText by remember { mutableStateOf("") }
+
     val aboutBloopController = rememberBloopController(BloopMood.Waking)
 
     LaunchedEffect(Unit) {
         aboutBloopController.react(BloopReaction.Wave)
+    }
+
+    LaunchedEffect(nameSavedCheck) {
+        if (nameSavedCheck) {
+            delay(1500L)
+            nameSavedCheck = false
+        }
     }
 
     val notifPermLauncher = rememberLauncherForActivityResult(
@@ -94,14 +123,6 @@ fun SettingsScreen(
             notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
-
-    val exportLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json")
-    ) { uri -> if (uri != null) onExportBackup(uri) }
-
-    val restoreLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri -> if (uri != null) onRestoreBackup(uri) }
 
     val crashLogLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/plain")
@@ -122,29 +143,53 @@ fun SettingsScreen(
         LazyColumn(
             modifier = modifier
                 .fillMaxSize()
+                .statusBarsPadding()
                 .padding(innerPadding),
-            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 120.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 120.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             item {
-                Text("Settings", style = MaterialTheme.typography.headlineMedium, color = colors.textPrimary)
+                Text("SETTINGS", style = MaterialTheme.typography.displayMedium, color = colors.textPrimary)
             }
 
-            // Profile & Appearance
+            // Profile: Your name + Done button
             item {
+                SectionLabel("Profile")
                 Surface(shape = RoundedCornerShape(20.dp), color = colors.surfaceFlat) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        OutlinedTextField(
-                            value = nameDraft,
-                            onValueChange = {
-                                nameDraft = it
-                                onUserNameChange(it)
-                            },
-                            label = { Text("Your name") },
-                            singleLine = true,
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        val changed = nameDraft.trim() != uiState.settings.userName && nameDraft.isNotBlank()
+                        Row(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp)
-                        )
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = nameDraft,
+                                onValueChange = { nameDraft = it },
+                                label = { Text("Your name") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(14.dp)
+                            )
+                            Button(
+                                onClick = {
+                                    onUserNameChange(nameDraft.trim())
+                                    if (uiState.settings.hapticsEnabled) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    }
+                                    nameSavedCheck = true
+                                },
+                                enabled = changed,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = Color.White)
+                            ) {
+                                AnimatedVisibility(visible = nameSavedCheck, enter = fadeIn(), exit = fadeOut()) {
+                                    TikkIcon(AppIcons.Check, tint = Color.White, modifier = Modifier.size(16.dp))
+                                }
+                                if (!nameSavedCheck) Text("Done")
+                            }
+                        }
+
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             ThemeMode.entries.forEach { mode ->
                                 FilterChip(
@@ -166,113 +211,81 @@ fun SettingsScreen(
                 }
             }
 
-            // Behaviour & Motion
+            // Behaviour, Streak & Bloop
             item {
+                SectionLabel("Tasks, Streak & Motion")
                 Surface(shape = RoundedCornerShape(20.dp), color = colors.surfaceFlat) {
                     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-                        AccentSwitchRow(
-                            title = "Only count 100% days",
-                            subtitle = "Require all tasks done to extend streak",
-                            checked = uiState.settings.streakOnly100Percent,
-                            onCheckedChange = onStreakRuleChange
-                        )
+                        AccentSwitchRow("Only count 100% days", "Require all tasks done to extend streak", uiState.settings.streakOnly100Percent, onStreakRuleChange)
                         HorizontalDivider(color = colors.divider)
-                        AccentSwitchRow(
-                            title = "Haptic feedback",
-                            subtitle = "Soft tick on completion",
-                            checked = uiState.settings.hapticsEnabled,
-                            onCheckedChange = onHapticsChange
-                        )
+                        AccentSwitchRow("Haptic feedback", "Soft tick on completion", uiState.settings.hapticsEnabled, onHapticsChange)
                         HorizontalDivider(color = colors.divider)
-                        AccentSwitchRow(
-                            title = "Bloop sounds",
-                            subtitle = "Gentle pop, boop, and chime",
-                            checked = uiState.settings.soundsEnabled,
-                            onCheckedChange = onSoundsChange
-                        )
+                        AccentSwitchRow("Bloop sounds", "Gentle pop, boop, and chime", uiState.settings.soundsEnabled, onSoundsChange)
                         HorizontalDivider(color = colors.divider)
-                        AccentSwitchRow(
-                            title = "Reduce motion",
-                            subtitle = "Disable waves, bouncing, and particles",
-                            checked = uiState.settings.reduceMotion,
-                            onCheckedChange = onReduceMotionChange
-                        )
+                        AccentSwitchRow("Reduce motion", "Disable waves, bouncing, and particles", uiState.settings.reduceMotion, onReduceMotionChange)
                     }
                 }
             }
 
-            // Local Notifications (no internet)
+            // Notifications + Preview
             item {
+                SectionLabel("Notifications")
                 val n = uiState.settings.notifications
                 Surface(shape = RoundedCornerShape(20.dp), color = colors.surfaceFlat) {
                     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-                        AccentSwitchRow(
-                            title = "Today's progress in notifications",
-                            subtitle = "Silent ongoing progress bar",
-                            checked = n.ongoingProgressEnabled,
-                            onCheckedChange = {
-                                if (it) ensureNotifPermission()
-                                onOngoingProgressChange(it)
-                            }
-                        )
+                        AccentSwitchRow("Today's progress in notifications", "Silent ongoing progress bar", n.ongoingProgressEnabled) {
+                            if (it) ensureNotifPermission(); onOngoingProgressChange(it)
+                        }
                         HorizontalDivider(color = colors.divider)
-                        AccentSwitchRow(
-                            title = "Evening nudge",
-                            subtitle = "8:00 PM if tasks remain today",
-                            checked = n.eveningNudgeEnabled,
-                            onCheckedChange = {
-                                if (it) ensureNotifPermission()
-                                onEveningNudgeChange(it)
-                            }
-                        )
+                        AccentSwitchRow("Evening nudge", "8:00 PM if tasks remain today", n.eveningNudgeEnabled) {
+                            if (it) ensureNotifPermission(); onEveningNudgeChange(it)
+                        }
                         HorizontalDivider(color = colors.divider)
-                        AccentSwitchRow(
-                            title = "Streak at risk",
-                            subtitle = "9:30 PM if 0 tasks done today",
-                            checked = n.streakAtRiskEnabled,
-                            onCheckedChange = {
-                                if (it) ensureNotifPermission()
-                                onStreakAtRiskChange(it)
-                            }
-                        )
+                        AccentSwitchRow("Streak at risk", "9:30 PM if 0 tasks done today", n.streakAtRiskEnabled) {
+                            if (it) ensureNotifPermission(); onStreakAtRiskChange(it)
+                        }
                         HorizontalDivider(color = colors.divider)
-                        AccentSwitchRow(
-                            title = "Morning plan",
-                            subtitle = "8:00 AM summary of today's tasks",
-                            checked = n.morningPlanEnabled,
-                            onCheckedChange = {
-                                if (it) ensureNotifPermission()
-                                onMorningPlanChange(it)
-                            }
-                        )
+                        AccentSwitchRow("Morning plan", "8:00 AM summary of today's tasks", n.morningPlanEnabled) {
+                            if (it) ensureNotifPermission(); onMorningPlanChange(it)
+                        }
                         HorizontalDivider(color = colors.divider)
-                        AccentSwitchRow(
-                            title = "Missed tasks",
-                            subtitle = "Next morning reminder to reschedule",
-                            checked = n.missedTasksEnabled,
-                            onCheckedChange = {
-                                if (it) ensureNotifPermission()
-                                onMissedTasksChange(it)
-                            }
-                        )
+                        AccentSwitchRow("Missed tasks", "Next morning reminder to reschedule", n.missedTasksEnabled) {
+                            if (it) ensureNotifPermission(); onMissedTasksChange(it)
+                        }
                         HorizontalDivider(color = colors.divider)
-                        AccentSwitchRow(
-                            title = "Plan deadlines",
-                            subtitle = "7 days, 1 day, and day-of reminders",
-                            checked = n.planDeadlinesEnabled,
-                            onCheckedChange = {
-                                if (it) ensureNotifPermission()
-                                onPlanDeadlinesChange(it)
+                        AccentSwitchRow("Plan deadlines", "7 days, 1 day, and day-of reminders", n.planDeadlinesEnabled) {
+                            if (it) ensureNotifPermission(); onPlanDeadlinesChange(it)
+                        }
+                        HorizontalDivider(color = colors.divider)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Preview notification", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+                            TextButton(onClick = {
+                                ensureNotifPermission()
+                                NotificationManagerHelper.sendPreviewNotification(
+                                    context,
+                                    "Evening check-in",
+                                    "2 tasks left today — Bloop believes in you",
+                                    NotificationChannels.EVENING_NUDGE
+                                )
+                            }) {
+                                Text("Preview", color = colors.accent)
                             }
-                        )
+                        }
                     }
                 }
             }
 
-            // Bloop Playground & Backup & Crash Log
+            // Bloop Playground, Backup & Data
             item {
+                SectionLabel("Data & Backup")
                 Surface(shape = RoundedCornerShape(20.dp), color = colors.surfaceFlat) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -286,40 +299,56 @@ fun SettingsScreen(
                                 onClick = onOpenPlayground,
                                 shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = Color.White)
-                            ) {
-                                Text("Open")
-                            }
+                            ) { Text("Open") }
                         }
 
                         HorizontalDivider(color = colors.divider)
 
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Backup & Restore", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+                                Text("Encrypted .tikk backups, auto-backup, CSV", style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
+                            }
                             Button(
-                                onClick = { exportLauncher.launch("tikk-backup-${LocalDate.now()}.json") },
-                                modifier = Modifier.weight(1f),
+                                onClick = onOpenBackupRestore,
                                 shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = Color.White)
-                            ) {
-                                Text("Backup")
-                            }
+                            ) { Text("Manage") }
+                        }
+
+                        HorizontalDivider(color = colors.divider)
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             OutlinedButton(
-                                onClick = { restoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                                onClick = onClearCompleted,
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Text("Restore")
-                            }
+                            ) { Text("Clear completed") }
+                            OutlinedButton(
+                                onClick = onDeleteAllPlans,
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp)
+                            ) { Text("Delete plans") }
                         }
 
                         OutlinedButton(
                             onClick = { crashLogLauncher.launch("tikk-crash-log-${LocalDate.now()}.txt") },
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp)
+                        ) { Text("Export crash log") }
+
+                        TextButton(
+                            onClick = { showResetDialog = true },
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("Export crash log")
+                            Text("Reset app (delete everything)", color = DangerRed)
                         }
                     }
                 }
@@ -327,6 +356,7 @@ fun SettingsScreen(
 
             // About Bloop
             item {
+                SectionLabel("About")
                 Surface(shape = RoundedCornerShape(20.dp), color = colors.surfaceFlat) {
                     Column(
                         modifier = Modifier
@@ -348,7 +378,7 @@ fun SettingsScreen(
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = stringResource(R.string.bloop_about_tagline),
+                            text = "No internet permission · no ads · no tracking",
                             style = MaterialTheme.typography.labelLarge,
                             color = colors.accent
                         )
@@ -357,6 +387,49 @@ fun SettingsScreen(
             }
         }
     }
+
+    if (showResetDialog) {
+        AlertDialog(
+            onDismissRequest = { showResetDialog = false },
+            title = { Text("Reset app?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("This deletes all tasks, plans, streaks, and settings. Type DELETE to confirm.")
+                    OutlinedTextField(
+                        value = resetConfirmText,
+                        onValueChange = { resetConfirmText = it },
+                        placeholder = { Text("DELETE") },
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showResetDialog = false
+                        resetConfirmText = ""
+                        onResetApp()
+                    },
+                    enabled = resetConfirmText.trim() == "DELETE"
+                ) {
+                    Text("Reset", color = DangerRed)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text = text.uppercase(),
+        style = MaterialTheme.typography.labelSmall,
+        color = LocalTikkColors.current.textSecondary,
+        modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
+    )
 }
 
 @Composable

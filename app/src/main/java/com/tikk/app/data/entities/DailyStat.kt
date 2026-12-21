@@ -9,6 +9,7 @@ data class DailyStat(
     @PrimaryKey
     val date: LocalDate,
     val total: Int,
-    val done: Int
+    val done: Int,
+    val isPaused: Boolean = false,
+    val updatedAt: Long = System.currentTimeMillis()
 )
-

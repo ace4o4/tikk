@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -21,6 +22,9 @@ import androidx.compose.ui.unit.dp
 import com.tikk.app.ui.theme.FlameEnd
 import com.tikk.app.ui.theme.FlameStart
 
+/**
+ * Proper multi-tongue flame icon with inner core, using the #FFB340 -> #FF6A3D gradient.
+ */
 @Composable
 fun FlameIcon(
     modifier: Modifier = Modifier,
@@ -29,61 +33,72 @@ fun FlameIcon(
     solidTint: Color? = null
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "flameFlicker")
-    val flicker by infiniteTransition.animateFloat(
+    val flickerY by infiniteTransition.animateFloat(
         initialValue = 0.96f,
         targetValue = 1.05f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 1100, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "flickerScale"
+        label = "flickerY"
     )
-    val scaleY = if (animateFlicker) flicker else 1f
-    val path = remember { Path() }
+    val flickerX by infiniteTransition.animateFloat(
+        initialValue = 1.02f,
+        targetValue = 0.97f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "flickerX"
+    )
+    val sx = if (animateFlicker) flickerX else 1f
+    val sy = if (animateFlicker) flickerY else 1f
+
+    val outerPath = remember { Path() }
+    val innerPath = remember { Path() }
 
     Canvas(modifier = modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
 
-        path.reset()
-        path.moveTo(w * 0.50f, h * 0.06f)
-        path.cubicTo(
-            w * 0.72f, h * 0.28f,
-            w * 0.88f, h * 0.48f,
-            w * 0.82f, h * 0.72f
-        )
-        path.cubicTo(
-            w * 0.76f, h * 0.92f,
-            w * 0.62f, h * 0.95f,
-            w * 0.50f, h * 0.95f
-        )
-        path.cubicTo(
-            w * 0.34f, h * 0.95f,
-            w * 0.18f, h * 0.86f,
-            w * 0.18f, h * 0.65f
-        )
-        path.cubicTo(
-            w * 0.18f, h * 0.44f,
-            w * 0.34f, h * 0.32f,
-            w * 0.40f, h * 0.22f
-        )
-        path.cubicTo(
-            w * 0.43f, h * 0.16f,
-            w * 0.46f, h * 0.10f,
-            w * 0.50f, h * 0.06f
-        )
-        path.close()
+        // Outer flame with 3 distinct tongues
+        outerPath.reset()
+        outerPath.moveTo(w * 0.50f, h * 0.06f)
+        outerPath.cubicTo(w * 0.60f, h * 0.22f, w * 0.70f, h * 0.30f, w * 0.68f, h * 0.44f)
+        outerPath.cubicTo(w * 0.75f, h * 0.39f, w * 0.78f, h * 0.33f, w * 0.79f, h * 0.27f)
+        outerPath.cubicTo(w * 0.87f, h * 0.39f, w * 0.88f, h * 0.53f, w * 0.83f, h * 0.67f)
+        outerPath.cubicTo(w * 0.77f, h * 0.85f, w * 0.64f, h * 0.94f, w * 0.50f, h * 0.94f)
+        outerPath.cubicTo(w * 0.33f, h * 0.94f, w * 0.19f, h * 0.83f, w * 0.16f, h * 0.64f)
+        outerPath.cubicTo(w * 0.13f, h * 0.47f, w * 0.21f, h * 0.33f, w * 0.30f, h * 0.24f)
+        outerPath.cubicTo(w * 0.31f, h * 0.32f, w * 0.34f, h * 0.39f, w * 0.39f, h * 0.42f)
+        outerPath.cubicTo(w * 0.38f, h * 0.28f, w * 0.43f, h * 0.16f, w * 0.50f, h * 0.06f)
+        outerPath.close()
 
-        scale(scaleX = 1f, scaleY = scaleY, pivot = androidx.compose.ui.geometry.Offset(w * 0.5f, h * 0.95f)) {
+        // Inner brighter flame core
+        innerPath.reset()
+        innerPath.moveTo(w * 0.50f, h * 0.48f)
+        innerPath.cubicTo(w * 0.59f, h * 0.58f, w * 0.63f, h * 0.68f, w * 0.59f, h * 0.78f)
+        innerPath.cubicTo(w * 0.56f, h * 0.86f, w * 0.53f, h * 0.89f, w * 0.50f, h * 0.89f)
+        innerPath.cubicTo(w * 0.44f, h * 0.89f, w * 0.39f, h * 0.84f, w * 0.38f, h * 0.75f)
+        innerPath.cubicTo(w * 0.37f, h * 0.65f, w * 0.43f, h * 0.56f, w * 0.50f, h * 0.48f)
+        innerPath.close()
+
+        scale(scaleX = sx, scaleY = sy, pivot = Offset(w * 0.5f, h * 0.94f)) {
             if (solidTint != null) {
-                drawPath(path = path, color = solidTint)
+                drawPath(outerPath, color = solidTint)
+                drawPath(innerPath, color = Color.White.copy(alpha = 0.35f))
             } else {
                 drawPath(
-                    path = path,
+                    outerPath,
                     brush = Brush.verticalGradient(listOf(FlameStart, FlameEnd))
+                )
+                drawPath(
+                    innerPath,
+                    brush = Brush.verticalGradient(
+                        listOf(Color(0xFFFFF1B8), FlameStart.copy(alpha = 0.85f))
+                    )
                 )
             }
         }
     }
 }
-

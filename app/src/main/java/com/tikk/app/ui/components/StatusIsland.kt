@@ -1,16 +1,10 @@
 package com.tikk.app.ui.components
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateIntAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -18,8 +12,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,8 +22,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,17 +32,22 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.tikk.app.domain.ProgressResult
 import com.tikk.app.ui.mascot.Bloop
@@ -58,6 +57,10 @@ import com.tikk.app.ui.mascot.rememberBloopController
 import com.tikk.app.ui.theme.LocalTikkColors
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 data class StatusIslandEvent(
     val id: Long,
@@ -67,26 +70,44 @@ data class StatusIslandEvent(
     val is100Percent: Boolean
 )
 
+/**
+ * Dynamic-Island style Status Island:
+ * - HIDDEN by default.
+ * - Appears ONLY when a task is ticked/unticked:
+ *   1) 12dp liquid droplet drops from top-centre -> spreads into capsule with spring-mass blob wobble
+ *   2) Shows mini Bloop (HappyPop) + "Done: <task>" + filling progress bar + odometer %
+ *   3) Contracts back to centre droplet and pulls up into top-centre.
+ * - Rapid ticks update content & extend hold time without replaying the drop animation.
+ */
 @Composable
 fun StatusIsland(
     streakCount: Int,
     todayProgress: ProgressResult,
-    weekBubbles: List<WeekDayBubble>,
     latestEvent: StatusIslandEvent?,
     hazeState: HazeState?,
     reduceMotion: Boolean,
+    enabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
+    if (!enabled) return
     val colors = LocalTikkColors.current
-    var userExpanded by remember { mutableStateOf(false) }
     var activeEvent by remember { mutableStateOf<StatusIslandEvent?>(null) }
+    var lastEventTimestamp by remember { mutableLongStateOf(0L) }
+
+    val dropY = remember { Animatable(-48f) }
+    val spread = remember { Animatable(0f) } // 0 = 12dp droplet, 1 = full capsule
+    val contentAlpha = remember { Animatable(0f) }
+    val wobbleAmp = remember { Animatable(0f) }
 
     val miniBloopController = rememberBloopController(BloopMood.Waking)
+    val blobPath = remember { Path() }
 
-    // Queue / update expanded event without stacking
     LaunchedEffect(latestEvent?.id) {
         val ev = latestEvent ?: return@LaunchedEffect
+        val wasAlreadyOpen = activeEvent != null
         activeEvent = ev
+        lastEventTimestamp = System.currentTimeMillis()
+
         if (ev.isDone) {
             if (ev.is100Percent) {
                 miniBloopController.setMood(BloopMood.Celebrating)
@@ -98,39 +119,49 @@ fun StatusIsland(
         } else {
             miniBloopController.setMood(BloopMood.Waking)
         }
-        delay(1600L)
-        if (activeEvent?.id == ev.id) {
-            activeEvent = null
+
+        if (!wasAlreadyOpen) {
+            if (reduceMotion) {
+                dropY.snapTo(0f)
+                spread.snapTo(1f)
+                contentAlpha.snapTo(1f)
+            } else {
+                // 0-350ms: droplet drops from top-centre -> spreads with jelly wobble
+                dropY.snapTo(-40f)
+                spread.snapTo(0f)
+                contentAlpha.snapTo(0f)
+                launch { dropY.animateTo(0f, spring(dampingRatio = 0.62f, stiffness = 420f)) }
+                launch {
+                    wobbleAmp.snapTo(1f)
+                    wobbleAmp.animateTo(0f, spring(dampingRatio = 0.45f, stiffness = 280f))
+                }
+                spread.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 400f))
+                contentAlpha.animateTo(1f, tween(180))
+            }
         }
+
+        // Hold for 1.6s from the latest rapid tick
+        while (true) {
+            val elapsed = System.currentTimeMillis() - lastEventTimestamp
+            val remaining = 1600L - elapsed
+            if (remaining <= 0L) break
+            delay(remaining)
+        }
+
+        // Disappear: fade content -> contract to droplet -> pull up
+        if (!reduceMotion) {
+            contentAlpha.animateTo(0f, tween(140))
+            launch {
+                wobbleAmp.snapTo(0.7f)
+                wobbleAmp.animateTo(0f, spring(dampingRatio = 0.5f, stiffness = 340f))
+            }
+            spread.animateTo(0f, spring(dampingRatio = 0.68f, stiffness = 420f))
+            dropY.animateTo(-48f, spring(dampingRatio = 0.8f, stiffness = 420f))
+        }
+        activeEvent = null
     }
 
-    val isEventExpanded = activeEvent != null
-    val targetWidthFraction = when {
-        isEventExpanded || userExpanded -> 0.94f
-        else -> 0.72f
-    }
-    val targetHeight = when {
-        isEventExpanded -> 96.dp
-        userExpanded -> 108.dp
-        else -> 44.dp
-    }
-    val targetCorner = if (isEventExpanded || userExpanded) 28.dp else 22.dp
-
-    val widthFraction by animateFloatAsState(
-        targetValue = targetWidthFraction,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
-        label = "islandWidth"
-    )
-    val heightDp by animateDpAsState(
-        targetValue = targetHeight,
-        animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMediumLow),
-        label = "islandHeight"
-    )
-    val cornerDp by animateDpAsState(
-        targetValue = targetCorner,
-        animationSpec = spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow),
-        label = "islandCorner"
-    )
+    val ev = activeEvent ?: return
 
     val animatedPct by animateIntAsState(
         targetValue = todayProgress.percentage,
@@ -143,53 +174,56 @@ fun StatusIsland(
         label = "islandBar"
     )
 
-    // Liquid shimmer along progress bar
-    val infinite = rememberInfiniteTransition(label = "islandShimmer")
-    val shimmerX by infinite.animateFloat(
-        initialValue = -0.3f,
-        targetValue = 1.3f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2400, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "shimmerOffset"
-    )
-
-    val shape = RoundedCornerShape(cornerDp)
-    val isUntickEvent = activeEvent?.isDone == false
-    val bgColor = when {
-        isUntickEvent -> colors.textSecondary.copy(alpha = 0.25f)
-        !colors.isDark -> colors.pillBlack
-        else -> Color.Transparent
-    }
-    val fgColor = if (!colors.isDark && !isUntickEvent) colors.pillText else colors.textPrimary
+    val s = spread.value.coerceIn(0f, 1f)
+    val targetH = if (ev.is100Percent) 108.dp else 94.dp
+    val currentH = 12.dp + (targetH - 12.dp) * s
+    val currentWidthFraction = 0.04f + (if (ev.is100Percent) 0.92f else 0.88f) * s
 
     Box(
         modifier = modifier
-            .fillMaxWidth(widthFraction)
-            .height(heightDp)
-            .then(
-                if (colors.isDark) {
-                    Modifier.liquidGlass(hazeState = hazeState, shape = shape, cornerRadius = cornerDp, stronger = true)
-                } else {
-                    Modifier
-                        .clip(shape)
-                        .background(bgColor)
-                }
-            )
-            .clickable {
-                if (activeEvent == null) {
-                    userExpanded = !userExpanded
+            .fillMaxWidth()
+            .offset { IntOffset(0, dropY.value.dp.roundToPx()) },
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(currentWidthFraction)
+                .height(currentH)
+                .liquidGlass(
+                    hazeState = hazeState,
+                    shape = RoundedCornerShape(28.dp),
+                    cornerRadius = 28.dp,
+                    stronger = true
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            // Spring-mass 10-point blob wobble rim
+            if (wobbleAmp.value > 0.01f) {
+                Canvas(modifier = Modifier.matchParentSize()) {
+                    val pts = 10
+                    val cx = size.width * 0.5f
+                    val cy = size.height * 0.5f
+                    val rx = size.width * 0.49f
+                    val ry = size.height * 0.49f
+                    blobPath.reset()
+                    for (i in 0 until pts) {
+                        val a = (i.toFloat() / pts) * 2f * PI.toFloat()
+                        val w = wobbleAmp.value * 4.dp.toPx() * sin(a * 3f + s * 6f)
+                        val px = cx + cos(a) * (rx + w)
+                        val py = cy + sin(a) * (ry + w)
+                        if (i == 0) blobPath.moveTo(px, py) else blobPath.lineTo(px, py)
+                    }
+                    blobPath.close()
+                    drawPath(blobPath, color = Color.White.copy(alpha = 0.25f * wobbleAmp.value), style = Stroke(1.5.dp.toPx()))
                 }
             }
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        when {
-            activeEvent != null -> {
-                val ev = activeEvent!!
+
+            if (s > 0.55f) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .alpha(contentAlpha.value)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
@@ -207,7 +241,7 @@ fun StatusIsland(
                                 else -> "Reopened: ${ev.title}"
                             },
                             style = MaterialTheme.typography.titleMedium,
-                            color = fgColor,
+                            color = colors.textPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -216,176 +250,56 @@ fun StatusIsland(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            ShimmerProgressBar(
-                                fraction = animatedProgress,
-                                shimmerX = if (reduceMotion) -1f else shimmerX,
-                                accentColor = if (ev.isDone) colors.accent else colors.textSecondary,
-                                trackColor = fgColor.copy(alpha = 0.2f),
-                                modifier = Modifier.weight(1f)
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(6.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.divider)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(animatedProgress)
+                                        .fillMaxHeight()
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (ev.isDone) Brush.horizontalGradient(listOf(colors.accent, colors.accent.copy(alpha = 0.75f)))
+                                            else Brush.horizontalGradient(listOf(colors.textSecondary, colors.textSecondary))
+                                        )
+                                )
+                            }
                             Text(
                                 text = "$animatedPct%",
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = fgColor
+                                color = colors.textPrimary
                             )
                         }
                         if (ev.isFirstOfDay && ev.isDone) {
                             Spacer(modifier = Modifier.height(4.dp))
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 FlameIcon(size = 14.dp, animateFlicker = !reduceMotion)
-                                Text(
-                                    text = "$streakCount day streak!",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = fgColor.copy(alpha = 0.85f)
-                                )
+                                AnimatedContent(
+                                    targetState = streakCount,
+                                    transitionSpec = {
+                                        (slideInVertically { -it / 2 } + fadeIn()) togetherWith
+                                            (slideOutVertically { it / 2 } + fadeOut())
+                                    },
+                                    label = "islandStreakRoll"
+                                ) { cnt ->
+                                    Text(
+                                        text = "$cnt day streak!",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colors.accent
+                                    )
+                                }
                             }
                         }
-                    }
-                }
-            }
-            userExpanded -> {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            FlameIcon(size = 18.dp, animateFlicker = !reduceMotion && streakCount > 0)
-                            Text(
-                                text = "$streakCount streak",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = fgColor
-                            )
-                        }
-                        Text(
-                            text = "${todayProgress.doneCount} of ${todayProgress.totalCount} done today",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = fgColor.copy(alpha = 0.8f)
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        weekBubbles.forEach { day ->
-                            val active = day.state == WeekCircleState.COMPLETED || day.state == WeekCircleState.TODAY_DONE
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    text = day.letter,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = fgColor.copy(alpha = 0.7f)
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .size(10.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            when {
-                                                active -> colors.accent
-                                                day.state == WeekCircleState.TODAY_PENDING -> fgColor
-                                                else -> fgColor.copy(alpha = 0.25f)
-                                            }
-                                        )
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-            else -> {
-                // Resting 44dp capsule
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        FlameIcon(size = 18.dp, animateFlicker = !reduceMotion && streakCount > 0)
-                        AnimatedContent(
-                            targetState = streakCount,
-                            transitionSpec = {
-                                (slideInVertically { -it / 2 } + fadeIn()) togetherWith
-                                    (slideOutVertically { it / 2 } + fadeOut())
-                            },
-                            label = "islandStreakOdometer"
-                        ) { count ->
-                            Text(
-                                text = "$count",
-                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                color = fgColor
-                            )
-                        }
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.weight(1f).padding(start = 16.dp)
-                    ) {
-                        ShimmerProgressBar(
-                            fraction = animatedProgress,
-                            shimmerX = if (reduceMotion) -1f else shimmerX,
-                            accentColor = colors.accent,
-                            trackColor = fgColor.copy(alpha = 0.2f),
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = "$animatedPct%",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = fgColor
-                        )
                     }
                 }
             }
         }
     }
 }
-
-@Composable
-private fun ShimmerProgressBar(
-    fraction: Float,
-    shimmerX: Float,
-    accentColor: Color,
-    trackColor: Color,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier
-            .height(6.dp)
-            .clip(CircleShape)
-            .background(trackColor)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(fraction.coerceIn(0f, 1f))
-                .fillMaxHeight()
-                .clip(CircleShape)
-                .background(
-                    if (shimmerX >= 0f) {
-                        Brush.linearGradient(
-                            colors = listOf(accentColor, Color.White.copy(alpha = 0.65f), accentColor),
-                            start = Offset(shimmerX * 220f - 60f, 0f),
-                            end = Offset(shimmerX * 220f + 60f, 0f)
-                        )
-                    } else {
-                        Brush.horizontalGradient(listOf(accentColor, accentColor))
-                    }
-                )
-        )
-    }
-}
-

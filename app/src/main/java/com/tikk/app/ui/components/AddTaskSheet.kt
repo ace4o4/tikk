@@ -7,6 +7,13 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +27,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -49,6 +57,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
@@ -208,35 +217,71 @@ fun AddTaskSheet(
                     .padding(top = 8.dp, bottom = 24.dp)
                     .imePadding()
             ) {
-                // Big 22sp title field
-                Box(modifier = Modifier.fillMaxWidth().padding(end = 64.dp)) {
-                    if (title.isEmpty()) {
-                        Text(
-                            text = "Add a new task…",
-                            style = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp),
-                            color = colors.textSecondary
+                // Big 22sp title field + visible confirm check button
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(end = 64.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        if (title.isEmpty()) {
+                            Text(
+                                text = "Add a new task…",
+                                style = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp),
+                                color = colors.textSecondary
+                            )
+                        }
+                        BasicTextField(
+                            value = title,
+                            onValueChange = {
+                                title = it
+                                onTitleDraftChange(it)
+                                val lookX = ((it.length.coerceAtMost(24) / 24f) * 2f - 1f)
+                                bloopController.setLookTarget(Offset(lookX, 0.7f))
+                            },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.titleLarge.copy(
+                                fontSize = 22.sp,
+                                color = colors.textPrimary
+                            ),
+                            cursorBrush = SolidColor(colors.accent),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = {
+                                submit(keepOpen = true)
+                                focusRequester.requestFocus()
+                            }),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(focusRequester)
                         )
                     }
-                    BasicTextField(
-                        value = title,
-                        onValueChange = {
-                            title = it
-                            onTitleDraftChange(it)
-                            val lookX = ((it.length.coerceAtMost(24) / 24f) * 2f - 1f)
-                            bloopController.setLookTarget(Offset(lookX, 0.7f))
-                        },
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.titleLarge.copy(
-                            fontSize = 22.sp,
-                            color = colors.textPrimary
-                        ),
-                        cursorBrush = SolidColor(colors.accent),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { submit(keepOpen = true) }),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusRequester(focusRequester)
-                    )
+
+                    AnimatedVisibility(
+                        visible = title.isNotBlank(),
+                        enter = scaleIn() + fadeIn(),
+                        exit = scaleOut() + fadeOut()
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(colors.accent)
+                                .clickable {
+                                    submit(keepOpen = true)
+                                    focusRequester.requestFocus()
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            TikkIcon(
+                                resId = AppIcons.Check,
+                                contentDescription = "Add task",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
                 }
 
                 if (showSubtasks) {

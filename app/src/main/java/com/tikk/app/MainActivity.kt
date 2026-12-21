@@ -70,6 +70,8 @@ import com.tikk.app.ui.mascot.BloopPlaygroundScreen
 import com.tikk.app.ui.onboarding.OnboardingScreen
 import com.tikk.app.ui.plans.PlansScreen
 import com.tikk.app.ui.plans.PlansViewModel
+import com.tikk.app.ui.settings.BackupRestoreScreen
+import com.tikk.app.ui.settings.BackupRestoreViewModel
 import com.tikk.app.ui.settings.SettingsScreen
 import com.tikk.app.ui.settings.SettingsViewModel
 import com.tikk.app.ui.splash.BloopSplashOverlay
@@ -110,6 +112,13 @@ class MainActivity : ComponentActivity() {
             var showSplash by remember { mutableStateOf(!ColdStartTracker.hasPlayedIntro) }
             val scope = rememberCoroutineScope()
 
+            // K.9: If Android system backup already restored user tasks, skip onboarding
+            LaunchedEffect(settings.hasCompletedOnboarding) {
+                if (!settings.hasCompletedOnboarding && app.container.repository.hasUserTasks()) {
+                    app.container.userPreferences.setOnboardingCompleted(true)
+                }
+            }
+
             TikkTheme(themeMode = settings.themeMode) {
                 val rootHazeState = remember { HazeState() }
                 Box(modifier = Modifier.fillMaxSize()) {
@@ -119,14 +128,45 @@ class MainActivity : ComponentActivity() {
                     )
 
                     if (!settings.hasCompletedOnboarding) {
+                        val backupVm: BackupRestoreViewModel = viewModel(factory = BackupRestoreViewModel.Factory(app))
+                        val backupState by backupVm.uiState.collectAsStateWithLifecycle()
                         OnboardingScreen(
                             reduceMotion = settings.reduceMotion,
+                            onSaveName = { name ->
+                                scope.launch { app.container.userPreferences.setUserName(name) }
+                            },
+                            onRestoreBackupUri = { uri -> backupVm.inspectBackupUri(uri) },
                             onFinish = {
                                 scope.launch {
                                     app.container.userPreferences.setOnboardingCompleted(true)
                                 }
                             }
                         )
+                        if (backupState.preview != null || backupState.pendingEncryptedBytes != null) {
+                            BackupRestoreScreen(
+                                uiState = backupState,
+                                hazeState = rootHazeState,
+                                reduceMotion = settings.reduceMotion,
+                                onBack = { backupVm.dismissPreview(); backupVm.cancelPasswordPrompt() },
+                                onRefreshFolder = backupVm::refreshFolderList,
+                                onFolderPicked = backupVm::onFolderPicked,
+                                onAutoBackupChange = backupVm::setAutoBackup,
+                                onPasswordProtectedChange = backupVm::setPasswordProtected,
+                                onRestoreGapChange = backupVm::setRestoreGapProtection,
+                                onExportBackup = backupVm::exportBackupToUri,
+                                onExportCsv = backupVm::exportCsvToUri,
+                                onInspectBackupUri = backupVm::inspectBackupUri,
+                                onSubmitPassword = backupVm::submitDecryptionPassword,
+                                onCancelPassword = backupVm::cancelPasswordPrompt,
+                                onConfirmRestore = backupVm::confirmRestore,
+                                onDismissPreview = backupVm::dismissPreview,
+                                onDismissOutcome = {
+                                    backupVm.dismissRestoreOutcome()
+                                    scope.launch { app.container.userPreferences.setOnboardingCompleted(true) }
+                                },
+                                onClearMessage = backupVm::clearMessage
+                            )
+                        }
                     } else {
                         TikkRoot(app = app, settings = settings, hazeState = rootHazeState)
                     }
@@ -228,6 +268,7 @@ private fun TikkRoot(app: TikkApplication, settings: AppSettings, hazeState: Haz
                             scrollIdx = i
                             scrollOff = o
                         },
+                        onDateRollover = homeViewModel::onDateRollover,
                         onShiftWeek = homeViewModel::shiftWeek,
                         onJumpToWeek = homeViewModel::jumpToWeek,
                         onToggleExpandedDay = homeViewModel::toggleExpandedDay,
@@ -236,6 +277,10 @@ private fun TikkRoot(app: TikkApplication, settings: AppSettings, hazeState: Haz
                         onToggleTaskDone = homeViewModel::toggleTaskDone,
                         onDeleteTask = homeViewModel::deleteTask,
                         onUndoDelete = homeViewModel::undoDelete,
+                        onMarkTasksDoneBatch = homeViewModel::markTasksDone,
+                        onMoveTasksBatch = homeViewModel::moveTasksToDate,
+                        onDeleteTasksBatch = homeViewModel::deleteTasksBatch,
+                        onUndoBatchDelete = homeViewModel::undoBatchDelete,
                         onReorderTasks = homeViewModel::reorderTasks,
                         onOpenTaskDetail = { taskId -> navController.navigate("task/$taskId") },
                         onOpenSettings = {
@@ -271,7 +316,8 @@ private fun TikkRoot(app: TikkApplication, settings: AppSettings, hazeState: Haz
                     StatsScreen(
                         uiState = statsState,
                         hazeState = hazeState,
-                        reduceMotion = settings.reduceMotion
+                        reduceMotion = settings.reduceMotion,
+                        onRangeChange = statsViewModel::setRange
                     )
                 }
 
@@ -292,10 +338,43 @@ private fun TikkRoot(app: TikkApplication, settings: AppSettings, hazeState: Haz
                         onMissedTasksChange = settingsViewModel::setMissedTasksEnabled,
                         onPlanDeadlinesChange = settingsViewModel::setPlanDeadlinesEnabled,
                         onOpenPlayground = { navController.navigate("bloop_playground") },
-                        onExportBackup = settingsViewModel::exportBackup,
-                        onRestoreBackup = settingsViewModel::restoreBackup,
+                        onOpenBackupRestore = { navController.navigate("backup_restore") },
                         onExportCrashLog = settingsViewModel::exportCrashLog,
+                        onClearCompleted = settingsViewModel::clearCompletedTasks,
+                        onDeleteAllPlans = settingsViewModel::deleteAllPlans,
+                        onResetApp = {
+                            settingsViewModel.resetApp {
+                                navController.navigate(TabRoute.Home.route) {
+                                    popUpTo(0) { inclusive = true }
+                                }
+                            }
+                        },
                         onClearStatus = settingsViewModel::clearStatusMessage
+                    )
+                }
+
+                composable("backup_restore") {
+                    val backupVm: BackupRestoreViewModel = viewModel(factory = BackupRestoreViewModel.Factory(app))
+                    val backupState by backupVm.uiState.collectAsStateWithLifecycle()
+                    BackupRestoreScreen(
+                        uiState = backupState,
+                        hazeState = hazeState,
+                        reduceMotion = settings.reduceMotion,
+                        onBack = { navController.popBackStack() },
+                        onRefreshFolder = backupVm::refreshFolderList,
+                        onFolderPicked = backupVm::onFolderPicked,
+                        onAutoBackupChange = backupVm::setAutoBackup,
+                        onPasswordProtectedChange = backupVm::setPasswordProtected,
+                        onRestoreGapChange = backupVm::setRestoreGapProtection,
+                        onExportBackup = backupVm::exportBackupToUri,
+                        onExportCsv = backupVm::exportCsvToUri,
+                        onInspectBackupUri = backupVm::inspectBackupUri,
+                        onSubmitPassword = backupVm::submitDecryptionPassword,
+                        onCancelPassword = backupVm::cancelPasswordPrompt,
+                        onConfirmRestore = backupVm::confirmRestore,
+                        onDismissPreview = backupVm::dismissPreview,
+                        onDismissOutcome = backupVm::dismissRestoreOutcome,
+                        onClearMessage = backupVm::clearMessage
                     )
                 }
 
@@ -431,14 +510,24 @@ private fun FloatingGlassNavRow(
                     .offset(x = indicatorOffset)
                     .width(tabWidth)
                     .fillMaxHeight()
-                    .clip(CircleShape)
-                    .background(colors.accent.copy(alpha = 0.14f))
+                    .liquidGlass(
+                        hazeState = hazeState,
+                        shape = CircleShape,
+                        cornerRadius = 26.dp,
+                        stronger = false
+                    )
+                    .background(colors.accent.copy(alpha = 0.12f))
             )
 
             Row(modifier = Modifier.fillMaxSize()) {
                 tabs.forEachIndexed { idx, tab ->
                     val selected = idx == selectedIndex
                     val tint = if (selected) colors.accent else colors.textSecondary
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (selected && !reduceMotion) 1.12f else 1f,
+                        animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
+                        label = "tabIconMagnify"
+                    )
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -455,7 +544,12 @@ private fun FloatingGlassNavRow(
                             resId = tab.iconRes,
                             contentDescription = tab.label,
                             tint = tint,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier
+                                .size(20.dp)
+                                .graphicsLayer {
+                                    scaleX = iconScale
+                                    scaleY = iconScale
+                                }
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(

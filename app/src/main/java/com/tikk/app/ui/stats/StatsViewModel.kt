@@ -8,6 +8,7 @@ import com.tikk.app.TikkApplication
 import com.tikk.app.data.db.TikkDatabase
 import com.tikk.app.data.entities.DailyStat
 import com.tikk.app.domain.TaskProgressInput
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -15,6 +16,12 @@ import kotlinx.coroutines.flow.stateIn
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.math.roundToInt
+
+enum class StatsRange(val label: String) {
+    WEEK("Week"),
+    MONTH("Month"),
+    YEAR("Year")
+}
 
 data class DayBarUi(
     val date: LocalDate,
@@ -40,7 +47,9 @@ data class StatsUiState(
     val totalCompletedAllTime: Int = 0,
     val last7Days: List<DayBarUi> = emptyList(),
     val monthCells: List<CalendarDayCell> = emptyList(),
-    val monthLabel: String = ""
+    val monthLabel: String = "",
+    val selectedRange: StatsRange = StatsRange.WEEK,
+    val rangeCompletedCount: Int = 0
 )
 
 class StatsViewModel(application: Application) : AndroidViewModel(application) {
@@ -48,11 +57,14 @@ class StatsViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = app.container.repository
     private val calculator = app.container.progressCalculator
 
+    private val selectedRange = MutableStateFlow(StatsRange.WEEK)
+
     val uiState: StateFlow<StatsUiState> = combine(
         repository.observeAllTasksWithSubtasks(),
         repository.observeAllDailyStatsDesc(),
-        repository.observeTotalCompletedCount()
-    ) { allTasks, statsDesc, totalCompleted ->
+        repository.observeTotalCompletedCount(),
+        selectedRange
+    ) { allTasks, statsDesc, totalCompleted, range ->
         val today = LocalDate.now()
         val inputs = allTasks.map {
             TaskProgressInput(
@@ -117,6 +129,13 @@ class StatsViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
 
+        val rangeStart = when (range) {
+            StatsRange.WEEK -> today.minusDays(6)
+            StatsRange.MONTH -> today.withDayOfMonth(1)
+            StatsRange.YEAR -> today.withDayOfYear(1)
+        }
+        val rangeDone = statsDesc.filter { !it.date.isBefore(rangeStart) && !it.date.isAfter(today) }.sumOf { it.done }
+
         StatsUiState(
             todayPercentage = todayProgress.percentage,
             todayDone = todayProgress.doneCount,
@@ -126,13 +145,19 @@ class StatsViewModel(application: Application) : AndroidViewModel(application) {
             totalCompletedAllTime = totalCompleted,
             last7Days = last7Days,
             monthCells = monthCells,
-            monthLabel = "${ym.month.name.lowercase().replaceFirstChar { it.uppercase() }} ${ym.year}"
+            monthLabel = "${ym.month.name.lowercase().replaceFirstChar { it.uppercase() }} ${ym.year}",
+            selectedRange = range,
+            rangeCompletedCount = maxOf(rangeDone, todayProgress.doneCount)
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = StatsUiState()
     )
+
+    fun setRange(range: StatsRange) {
+        selectedRange.value = range
+    }
 
     private fun computeStreak(
         statsMap: Map<LocalDate, DailyStat>,

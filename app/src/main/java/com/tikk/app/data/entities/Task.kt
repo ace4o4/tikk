@@ -5,6 +5,7 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import java.time.LocalDate
+import java.util.UUID
 
 @Entity(
     tableName = "tasks",
@@ -19,12 +20,14 @@ import java.time.LocalDate
     indices = [
         Index(value = ["listId"]),
         Index(value = ["dueDate"]),
-        Index(value = ["isDone"])
+        Index(value = ["isDone"]),
+        Index(value = ["uuid"], unique = true)
     ]
 )
 data class Task(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,
+    val uuid: String = UUID.randomUUID().toString(),
     val listId: Long,
     val title: String,
     val notes: String? = null,
@@ -32,9 +35,10 @@ data class Task(
     val completedAt: Long? = null,
     val dueDate: LocalDate? = null,
     val reminderAt: Long? = null,
-    val priority: Int = 0, // 0 none, 1 low, 2 med, 3 high
+    val priority: Int = 0,
     val sortOrder: Int = 0,
     val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
     val planId: Long? = null,
     val milestoneId: Long? = null
 )

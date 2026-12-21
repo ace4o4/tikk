@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -31,16 +32,19 @@ object NotificationChannels {
 object NotificationManagerHelper {
     private const val PREFS_NAME = "tikk_notif_limits"
     private const val ONGOING_ID = 9001
+    const val NUDGE_ID = 2003
+    const val STREAK_ID = 2004
+    private const val NUDGE_GROUP = "com.tikk.app.NUDGE_GROUP"
 
     fun ensureAllChannels(context: Context) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val channels = listOf(
             NotificationChannel(NotificationChannels.REMINDERS, "Task Reminders", NotificationManager.IMPORTANCE_HIGH),
-            NotificationChannel(NotificationChannels.EVENING_NUDGE, "Evening Nudge", NotificationManager.IMPORTANCE_DEFAULT),
-            NotificationChannel(NotificationChannels.STREAK_RISK, "Streak at Risk", NotificationManager.IMPORTANCE_HIGH),
-            NotificationChannel(NotificationChannels.MORNING_PLAN, "Morning Plan", NotificationManager.IMPORTANCE_DEFAULT),
-            NotificationChannel(NotificationChannels.MISSED_TASKS, "Missed Tasks", NotificationManager.IMPORTANCE_DEFAULT),
-            NotificationChannel(NotificationChannels.PLAN_DEADLINES, "Plan Deadlines", NotificationManager.IMPORTANCE_DEFAULT),
+            NotificationChannel(NotificationChannels.EVENING_NUDGE, "Evening Nudge", NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(NotificationChannels.STREAK_RISK, "Streak at Risk", NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(NotificationChannels.MORNING_PLAN, "Morning Plan", NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(NotificationChannels.MISSED_TASKS, "Missed Tasks", NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(NotificationChannels.PLAN_DEADLINES, "Plan Deadlines", NotificationManager.IMPORTANCE_LOW),
             NotificationChannel(NotificationChannels.ONGOING_PROGRESS, "Today's Progress", NotificationManager.IMPORTANCE_LOW).apply {
                 setShowBadge(false)
             }
@@ -83,6 +87,78 @@ object NotificationManagerHelper {
             .apply()
     }
 
+    fun buildCustomNotification(
+        context: Context,
+        channelId: String,
+        mood: BloopMood,
+        title: String,
+        body: String,
+        doneCount: Int,
+        totalCount: Int,
+        silent: Boolean,
+        timeoutMs: Long? = null,
+        contentIntent: PendingIntent
+    ): NotificationCompat.Builder {
+        val bloopBmp = BloopBitmapRenderer.renderMoodBitmap(context, mood, 42)
+        val pct = if (totalCount == 0) 0 else ((doneCount.toFloat() / totalCount) * 100f).toInt().coerceIn(0, 100)
+
+        val collapsed = RemoteViews(context.packageName, R.layout.notif_bloop_collapsed).apply {
+            setImageViewBitmap(R.id.notif_bloop_icon, bloopBmp)
+            setTextViewText(R.id.notif_title, title)
+            setTextViewText(R.id.notif_body, body)
+        }
+        val expanded = RemoteViews(context.packageName, R.layout.notif_bloop_expanded).apply {
+            setImageViewBitmap(R.id.notif_bloop_icon, bloopBmp)
+            setTextViewText(R.id.notif_title, title)
+            setTextViewText(R.id.notif_body, body)
+            setProgressBar(R.id.notif_progress, 100, pct, false)
+            setTextViewText(R.id.notif_progress_label, "$doneCount of $totalCount done today")
+        }
+
+        return NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(R.drawable.ic_bloop_notification)
+            .setColor(0xFF5B7CFF.toInt())
+            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+            .setCustomContentView(collapsed)
+            .setCustomBigContentView(expanded)
+            .setAutoCancel(true)
+            .setSilent(silent)
+            .setOnlyAlertOnce(true)
+            .setGroup(NUDGE_GROUP)
+            .setContentIntent(contentIntent)
+            .apply {
+                if (timeoutMs != null) setTimeoutAfter(timeoutMs)
+            }
+    }
+
+    fun dismissIrrelevantNudges(context: Context, openTodayCount: Int, doneTodayCount: Int) {
+        val nm = NotificationManagerCompat.from(context)
+        if (openTodayCount == 0) nm.cancel(NUDGE_ID)
+        if (doneTodayCount > 0 || openTodayCount == 0) nm.cancel(STREAK_ID)
+    }
+
+    fun sendPreviewNotification(context: Context, title: String, body: String, channelId: String) {
+        if (!hasNotificationPermission(context)) return
+        ensureAllChannels(context)
+        val openIntent = PendingIntent.getActivity(
+            context, 8801, Intent(context, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notif = buildCustomNotification(
+            context = context,
+            channelId = channelId,
+            mood = BloopMood.Waking,
+            title = title,
+            body = body,
+            doneCount = 3,
+            totalCount = 5,
+            silent = channelId != NotificationChannels.REMINDERS,
+            timeoutMs = 3_600_000L,
+            contentIntent = openIntent
+        ).build()
+        NotificationManagerCompat.from(context).notify(8801, notif)
+    }
+
     fun updateOngoingProgress(context: Context, done: Int, total: Int, pct: Int, enabled: Boolean) {
         val nm = NotificationManagerCompat.from(context)
         if (!enabled || !hasNotificationPermission(context) || total == 0) {
@@ -100,14 +176,15 @@ object NotificationManagerHelper {
         val largeIcon = BloopBitmapRenderer.renderMoodBitmap(context, mood, 48)
         val builder = NotificationCompat.Builder(context, NotificationChannels.ONGOING_PROGRESS)
             .setSmallIcon(R.drawable.ic_bloop_notification)
+            .setColor(0xFF5B7CFF.toInt())
             .setLargeIcon(largeIcon)
             .setContentTitle("Today: $pct% ($done of $total)")
             .setProgress(100, pct, false)
             .setOngoing(true)
             .setSilent(true)
+            .setOnlyAlertOnce(true)
             .setContentIntent(openIntent)
 
         nm.notify(ONGOING_ID, builder.build())
     }
 }
-

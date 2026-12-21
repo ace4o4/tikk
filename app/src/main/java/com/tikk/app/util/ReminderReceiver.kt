@@ -7,9 +7,6 @@ import android.content.Intent
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.tikk.app.MainActivity
-import com.tikk.app.R
-import com.tikk.app.ui.mascot.BloopBitmapRenderer
-import com.tikk.app.ui.mascot.BloopMood
 
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -51,14 +48,18 @@ class ReminderReceiver : BroadcastReceiver() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val notification = NotificationCompat.Builder(context, NotificationChannels.REMINDERS)
-            .setSmallIcon(R.drawable.ic_bloop_notification)
-            .setLargeIcon(BloopBitmapRenderer.renderMoodBitmap(context, BloopMood.Focused, 48))
-            .setContentTitle("Tikk Reminder")
-            .setContentText(title)
+        val notification = NotificationManagerHelper.buildCustomNotification(
+            context = context,
+            channelId = NotificationChannels.REMINDERS,
+            mood = com.tikk.app.ui.mascot.BloopMood.Focused,
+            title = "Reminder",
+            body = title,
+            doneCount = 0,
+            totalCount = 1,
+            silent = false,
+            contentIntent = openIntent
+        )
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setAutoCancel(true)
-            .setContentIntent(openIntent)
             .addAction(0, "Done", doneIntent)
             .addAction(0, "Snooze 1h", snoozeIntent)
             .build()

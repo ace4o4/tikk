@@ -11,10 +11,8 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.tikk.app.MainActivity
-import com.tikk.app.R
 import com.tikk.app.TikkApplication
 import com.tikk.app.data.db.TikkDatabase
-import com.tikk.app.ui.mascot.BloopBitmapRenderer
 import com.tikk.app.ui.mascot.BloopMood
 import kotlinx.coroutines.flow.first
 import java.time.LocalDate
@@ -30,7 +28,6 @@ class DailyNotificationWorker(
     override suspend fun doWork(): Result {
         val context = applicationContext
         if (!NotificationManagerHelper.hasNotificationPermission(context)) return Result.success()
-        if (NotificationManagerHelper.isQuietHours()) return Result.success()
 
         val app = context as? TikkApplication ?: return Result.success()
         val settings = app.container.userPreferences.settings.first().notifications
@@ -39,23 +36,34 @@ class DailyNotificationWorker(
         val today = LocalDate.now()
         val nowTime = LocalTime.now()
 
-        NotificationManagerHelper.ensureAllChannels(context)
-        val nm = NotificationManagerCompat.from(context)
-
         val todayTasks = allTasks.filter {
             it.task.dueDate == today || (it.task.dueDate == null && it.task.listId == TikkDatabase.TODAY_LIST_ID)
         }
         val openToday = todayTasks.filter { !it.task.isDone }
         val doneToday = todayTasks.count { it.task.isDone }
 
-        // 1. Morning plan (8:00-10:00 AM, off by default)
+        NotificationManagerHelper.dismissIrrelevantNudges(context, openToday.size, doneToday)
+
+        if (NotificationManagerHelper.isQuietHours()) return Result.success()
+
+        NotificationManagerHelper.ensureAllChannels(context)
+        val nm = NotificationManagerCompat.from(context)
+        val timeout3h = 3L * 3_600_000L
+
+        // 1. Morning plan (8:00-10:00 AM)
         if (settings.morningPlanEnabled && nowTime.hour in 8..9 && openToday.isNotEmpty() &&
             NotificationManagerHelper.canSendNonReminderToday(context, "morning")
         ) {
-            sendSimple(
-                context, nm, 2001, NotificationChannels.MORNING_PLAN, BloopMood.Waking,
-                "Morning Plan", "${openToday.size} tasks today. Let's go."
+            val openIntent = PendingIntent.getActivity(
+                context, 2001, Intent(context, MainActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
+            val notif = NotificationManagerHelper.buildCustomNotification(
+                context, NotificationChannels.MORNING_PLAN, BloopMood.Waking,
+                "Morning plan", "${openToday.size} tasks today. Let's go.",
+                doneToday, todayTasks.size, silent = true, timeoutMs = timeout3h, contentIntent = openIntent
+            ).build()
+            nm.notify(2001, notif)
             NotificationManagerHelper.markNonReminderSent(context, "morning")
         }
 
@@ -76,15 +84,11 @@ class DailyNotificationWorker(
                 context, 2002, Intent(context, MainActivity::class.java),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            val notif = NotificationCompat.Builder(context, NotificationChannels.MISSED_TASKS)
-                .setSmallIcon(R.drawable.ic_bloop_notification)
-                .setLargeIcon(BloopBitmapRenderer.renderMoodBitmap(context, BloopMood.Worried, 48))
-                .setContentTitle("Missed Tasks")
-                .setContentText("${missed.size} tasks from earlier weren't done. Move to today?")
-                .setAutoCancel(true)
-                .setContentIntent(openIntent)
-                .addAction(0, "Move all", moveIntent)
-                .build()
+            val notif = NotificationManagerHelper.buildCustomNotification(
+                context, NotificationChannels.MISSED_TASKS, BloopMood.Worried,
+                "Missed tasks", "${missed.size} tasks from earlier. Move to today?",
+                doneToday, todayTasks.size, silent = true, timeoutMs = timeout3h, contentIntent = openIntent
+            ).addAction(0, "Move all", moveIntent).build()
             nm.notify(2002, notif)
             NotificationManagerHelper.markNonReminderSent(context, "missed")
         }
@@ -94,27 +98,23 @@ class DailyNotificationWorker(
             NotificationManagerHelper.canSendNonReminderToday(context, "evening")
         ) {
             val moveTomIntent = PendingIntent.getBroadcast(
-                context, 2003,
+                context, NotificationManagerHelper.NUDGE_ID,
                 Intent(context, NotificationActionReceiver::class.java).apply {
                     action = NotificationActionReceiver.ACTION_MOVE_TOMORROW
-                    putExtra(NotificationActionReceiver.EXTRA_NOTIF_ID, 2003)
+                    putExtra(NotificationActionReceiver.EXTRA_NOTIF_ID, NotificationManagerHelper.NUDGE_ID)
                 },
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             val openIntent = PendingIntent.getActivity(
-                context, 2003, Intent(context, MainActivity::class.java),
+                context, NotificationManagerHelper.NUDGE_ID, Intent(context, MainActivity::class.java),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            val notif = NotificationCompat.Builder(context, NotificationChannels.EVENING_NUDGE)
-                .setSmallIcon(R.drawable.ic_bloop_notification)
-                .setLargeIcon(BloopBitmapRenderer.renderMoodBitmap(context, BloopMood.Focused, 48))
-                .setContentTitle("Evening Check-in")
-                .setContentText("${openToday.size} tasks left today — Bloop believes in you")
-                .setAutoCancel(true)
-                .setContentIntent(openIntent)
-                .addAction(0, "Move to tomorrow", moveTomIntent)
-                .build()
-            nm.notify(2003, notif)
+            val notif = NotificationManagerHelper.buildCustomNotification(
+                context, NotificationChannels.EVENING_NUDGE, BloopMood.Focused,
+                "Evening check-in", "${openToday.size} tasks left today — Bloop believes in you",
+                doneToday, todayTasks.size, silent = true, timeoutMs = timeout3h, contentIntent = openIntent
+            ).addAction(0, "Move to tomorrow", moveTomIntent).build()
+            nm.notify(NotificationManagerHelper.NUDGE_ID, notif)
             NotificationManagerHelper.markNonReminderSent(context, "evening")
         }
 
@@ -122,10 +122,16 @@ class DailyNotificationWorker(
         if (settings.streakAtRiskEnabled && nowTime.hour == 21 && doneToday == 0 && openToday.isNotEmpty() &&
             NotificationManagerHelper.canSendNonReminderToday(context, "streak")
         ) {
-            sendSimple(
-                context, nm, 2004, NotificationChannels.STREAK_RISK, BloopMood.Worried,
-                "Streak at Risk", "Keep your streak alive — just one task!"
+            val openIntent = PendingIntent.getActivity(
+                context, NotificationManagerHelper.STREAK_ID, Intent(context, MainActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
+            val notif = NotificationManagerHelper.buildCustomNotification(
+                context, NotificationChannels.STREAK_RISK, BloopMood.Worried,
+                "Streak at risk", "Keep your streak alive — just one task!",
+                doneToday, todayTasks.size, silent = true, timeoutMs = timeout3h, contentIntent = openIntent
+            ).build()
+            nm.notify(NotificationManagerHelper.STREAK_ID, notif)
             NotificationManagerHelper.markNonReminderSent(context, "streak")
         }
 
@@ -145,39 +151,21 @@ class DailyNotificationWorker(
                     1L -> "is due tomorrow"
                     else -> "is due in 7 days"
                 }
-                sendSimple(
-                    context, nm, 2005, NotificationChannels.PLAN_DEADLINES, BloopMood.Focused,
-                    "Plan Deadline", "${dueSoon.plan.title} $whenText"
+                val openIntent = PendingIntent.getActivity(
+                    context, 2005, Intent(context, MainActivity::class.java),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
+                val notif = NotificationManagerHelper.buildCustomNotification(
+                    context, NotificationChannels.PLAN_DEADLINES, BloopMood.Focused,
+                    "Plan deadline", "${dueSoon.plan.title} $whenText",
+                    doneToday, todayTasks.size, silent = true, timeoutMs = timeout3h, contentIntent = openIntent
+                ).build()
+                nm.notify(2005, notif)
                 NotificationManagerHelper.markNonReminderSent(context, "plan")
             }
         }
 
         return Result.success()
-    }
-
-    private fun sendSimple(
-        context: Context,
-        nm: NotificationManagerCompat,
-        id: Int,
-        channel: String,
-        mood: BloopMood,
-        title: String,
-        body: String
-    ) {
-        val openIntent = PendingIntent.getActivity(
-            context, id, Intent(context, MainActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val notif = NotificationCompat.Builder(context, channel)
-            .setSmallIcon(R.drawable.ic_bloop_notification)
-            .setLargeIcon(BloopBitmapRenderer.renderMoodBitmap(context, mood, 48))
-            .setContentTitle(title)
-            .setContentText(body)
-            .setAutoCancel(true)
-            .setContentIntent(openIntent)
-            .build()
-        nm.notify(id, notif)
     }
 
     companion object {
@@ -193,4 +181,3 @@ class DailyNotificationWorker(
         }
     }
 }
-

@@ -8,10 +8,8 @@ import androidx.lifecycle.viewModelScope
 import com.tikk.app.TikkApplication
 import com.tikk.app.data.preferences.AppSettings
 import com.tikk.app.ui.theme.ThemeMode
-import com.tikk.app.util.BackupManager
 import com.tikk.app.util.CrashLogger
 import com.tikk.app.util.DailyNotificationWorker
-import com.tikk.app.widget.TikkWidgetUpdater
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -118,24 +116,26 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun exportBackup(uri: Uri) {
+    fun clearCompletedTasks() {
         viewModelScope.launch {
-            val result = BackupManager.exportToUri(app, uri, repository)
-            statusMessage.value = result.fold(
-                onSuccess = { count -> "Backed up $count tasks" },
-                onFailure = { err -> "Backup failed: ${err.localizedMessage}" }
-            )
+            repository.clearAllCompletedTasks()
+            statusMessage.value = "Completed tasks cleared"
         }
     }
 
-    fun restoreBackup(uri: Uri) {
+    fun deleteAllPlans() {
         viewModelScope.launch {
-            val result = BackupManager.importFromUri(app, uri, repository)
-            TikkWidgetUpdater.requestUpdate(app)
-            statusMessage.value = result.fold(
-                onSuccess = { count -> "Restored $count tasks" },
-                onFailure = { err -> "Restore failed: ${err.localizedMessage}" }
-            )
+            repository.deleteAllPlans()
+            statusMessage.value = "All plans deleted"
+        }
+    }
+
+    fun resetApp(onResetComplete: () -> Unit) {
+        viewModelScope.launch {
+            repository.resetAllData()
+            preferences.setUserName("")
+            preferences.setOnboardingCompleted(false)
+            onResetComplete()
         }
     }
 

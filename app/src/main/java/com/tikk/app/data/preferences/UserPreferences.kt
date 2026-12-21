@@ -14,6 +14,7 @@ import com.tikk.app.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.time.LocalDate
+import java.time.ZoneId
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "tikk_prefs")
 
@@ -38,8 +39,22 @@ data class NotificationSettings(
     val ongoingProgressEnabled: Boolean = false
 )
 
+data class BackupSettings(
+    val autoBackupEnabled: Boolean = true,
+    val backupFolderUri: String? = null,
+    val passwordProtected: Boolean = false,
+    val restoreGapProtection: Boolean = true,
+    val lastBackupAt: Long = 0L,
+    val lastBackupTaskCount: Int = 0,
+    val lastBackupStreak: Int = 0,
+    val lastBackupSizeBytes: Long = 0L,
+    val lastBackupError: String? = null,
+    val lastSeenVersionCode: Int = 0
+)
+
 data class AppSettings(
     val userName: String = "",
+    val timeZoneId: String = ZoneId.systemDefault().id,
     val themeMode: ThemeMode = ThemeMode.LIGHT,
     val streakOnly100Percent: Boolean = false,
     val hapticsEnabled: Boolean = true,
@@ -49,13 +64,15 @@ data class AppSettings(
     val hasCompletedOnboarding: Boolean = false,
     val celebratedKeys: Set<String> = emptySet(),
     val notifications: NotificationSettings = NotificationSettings(),
-    val resume: ResumeSnapshot = ResumeSnapshot()
+    val resume: ResumeSnapshot = ResumeSnapshot(),
+    val backup: BackupSettings = BackupSettings()
 )
 
 class UserPreferences(private val context: Context) {
 
     private object Keys {
         val USER_NAME = stringPreferencesKey("user_name")
+        val TIME_ZONE = stringPreferencesKey("time_zone")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val STREAK_100_ONLY = booleanPreferencesKey("streak_100_only")
         val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
@@ -65,7 +82,6 @@ class UserPreferences(private val context: Context) {
         val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
         val CELEBRATED_KEYS = stringSetPreferencesKey("celebrated_keys")
 
-        // Notification toggles
         val NOTIF_REMINDERS = booleanPreferencesKey("notif_reminders")
         val NOTIF_EVENING = booleanPreferencesKey("notif_evening")
         val NOTIF_STREAK = booleanPreferencesKey("notif_streak")
@@ -74,7 +90,6 @@ class UserPreferences(private val context: Context) {
         val NOTIF_PLANS = booleanPreferencesKey("notif_plans")
         val NOTIF_ONGOING = booleanPreferencesKey("notif_ongoing")
 
-        // Resume snapshot
         val RESUME_ROUTE = stringPreferencesKey("resume_route")
         val RESUME_WEEK = longPreferencesKey("resume_week")
         val RESUME_EXPANDED = longPreferencesKey("resume_expanded")
@@ -83,6 +98,17 @@ class UserPreferences(private val context: Context) {
         val RESUME_DRAFT = stringPreferencesKey("resume_draft")
         val RESUME_SHEET_OPEN = booleanPreferencesKey("resume_sheet_open")
         val RESUME_LAST_ACTIVE = longPreferencesKey("resume_last_active")
+
+        val BACKUP_AUTO = booleanPreferencesKey("backup_auto")
+        val BACKUP_FOLDER_URI = stringPreferencesKey("backup_folder_uri")
+        val BACKUP_PASSWORD_PROT = booleanPreferencesKey("backup_pwd_prot")
+        val BACKUP_GAP_PROTECT = booleanPreferencesKey("backup_gap_protect")
+        val BACKUP_LAST_AT = longPreferencesKey("backup_last_at")
+        val BACKUP_LAST_TASKS = intPreferencesKey("backup_last_tasks")
+        val BACKUP_LAST_STREAK = intPreferencesKey("backup_last_streak")
+        val BACKUP_LAST_SIZE = longPreferencesKey("backup_last_size")
+        val BACKUP_LAST_ERR = stringPreferencesKey("backup_last_err")
+        val LAST_VERSION_CODE = intPreferencesKey("last_version_code")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -90,6 +116,7 @@ class UserPreferences(private val context: Context) {
         val themeMode = runCatching { ThemeMode.valueOf(themeStr) }.getOrDefault(ThemeMode.LIGHT)
         AppSettings(
             userName = prefs[Keys.USER_NAME] ?: "",
+            timeZoneId = prefs[Keys.TIME_ZONE] ?: ZoneId.systemDefault().id,
             themeMode = themeMode,
             streakOnly100Percent = prefs[Keys.STREAK_100_ONLY] ?: false,
             hapticsEnabled = prefs[Keys.HAPTICS_ENABLED] ?: true,
@@ -116,6 +143,18 @@ class UserPreferences(private val context: Context) {
                 draftTitle = prefs[Keys.RESUME_DRAFT] ?: "",
                 isAddSheetOpen = prefs[Keys.RESUME_SHEET_OPEN] ?: false,
                 lastActiveMillis = prefs[Keys.RESUME_LAST_ACTIVE] ?: 0L
+            ),
+            backup = BackupSettings(
+                autoBackupEnabled = prefs[Keys.BACKUP_AUTO] ?: true,
+                backupFolderUri = prefs[Keys.BACKUP_FOLDER_URI],
+                passwordProtected = prefs[Keys.BACKUP_PASSWORD_PROT] ?: false,
+                restoreGapProtection = prefs[Keys.BACKUP_GAP_PROTECT] ?: true,
+                lastBackupAt = prefs[Keys.BACKUP_LAST_AT] ?: 0L,
+                lastBackupTaskCount = prefs[Keys.BACKUP_LAST_TASKS] ?: 0,
+                lastBackupStreak = prefs[Keys.BACKUP_LAST_STREAK] ?: 0,
+                lastBackupSizeBytes = prefs[Keys.BACKUP_LAST_SIZE] ?: 0L,
+                lastBackupError = prefs[Keys.BACKUP_LAST_ERR],
+                lastSeenVersionCode = prefs[Keys.LAST_VERSION_CODE] ?: 0
             )
         )
     }
@@ -174,6 +213,66 @@ class UserPreferences(private val context: Context) {
 
     suspend fun setPlanDeadlinesEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.NOTIF_PLANS] = enabled }
+    }
+
+    suspend fun setAutoBackupEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.BACKUP_AUTO] = enabled }
+    }
+
+    suspend fun setBackupFolderUri(uri: String?) {
+        context.dataStore.edit {
+            if (uri == null) it.remove(Keys.BACKUP_FOLDER_URI)
+            else it[Keys.BACKUP_FOLDER_URI] = uri
+        }
+    }
+
+    suspend fun setPasswordProtected(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.BACKUP_PASSWORD_PROT] = enabled }
+    }
+
+    suspend fun setRestoreGapProtection(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.BACKUP_GAP_PROTECT] = enabled }
+    }
+
+    suspend fun recordBackupSuccess(atMillis: Long, taskCount: Int, streak: Int, sizeBytes: Long) {
+        context.dataStore.edit {
+            it[Keys.BACKUP_LAST_AT] = atMillis
+            it[Keys.BACKUP_LAST_TASKS] = taskCount
+            it[Keys.BACKUP_LAST_STREAK] = streak
+            it[Keys.BACKUP_LAST_SIZE] = sizeBytes
+            it.remove(Keys.BACKUP_LAST_ERR)
+        }
+    }
+
+    suspend fun recordBackupError(error: String) {
+        context.dataStore.edit { it[Keys.BACKUP_LAST_ERR] = error }
+    }
+
+    suspend fun setLastSeenVersionCode(code: Int) {
+        context.dataStore.edit { it[Keys.LAST_VERSION_CODE] = code }
+    }
+
+    suspend fun applyRestoredSettings(
+        userName: String,
+        timeZoneId: String,
+        themeMode: ThemeMode,
+        streakOnly100: Boolean,
+        hapticsEnabled: Boolean,
+        confettiEnabled: Boolean,
+        soundsEnabled: Boolean,
+        reduceMotion: Boolean
+    ) {
+        context.dataStore.edit {
+            it[Keys.USER_NAME] = userName
+            it[Keys.TIME_ZONE] = timeZoneId
+            it[Keys.THEME_MODE] = themeMode.name
+            it[Keys.STREAK_100_ONLY] = streakOnly100
+            it[Keys.HAPTICS_ENABLED] = hapticsEnabled
+            it[Keys.CONFETTI_ENABLED] = confettiEnabled
+            it[Keys.SOUNDS_ENABLED] = soundsEnabled
+            it[Keys.REDUCE_MOTION] = reduceMotion
+            it[Keys.ONBOARDING_DONE] = true
+        }
     }
 
     suspend fun saveResumeSnapshot(snapshot: ResumeSnapshot) {

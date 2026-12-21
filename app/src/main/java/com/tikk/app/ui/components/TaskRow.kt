@@ -1,6 +1,7 @@
 package com.tikk.app.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -10,6 +11,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,6 +35,7 @@ import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,9 +61,13 @@ import androidx.compose.ui.unit.dp
 import com.tikk.app.data.entities.TaskWithSubtasks
 import com.tikk.app.ui.theme.DangerRed
 import com.tikk.app.ui.theme.LocalTikkColors
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 @Composable
 fun MinimalSquareCheckbox(
@@ -68,28 +75,35 @@ fun MinimalSquareCheckbox(
     onCheckedChange: (Boolean) -> Unit,
     hapticsEnabled: Boolean,
     contentDescriptionText: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    selectionMode: Boolean = false,
+    isSelected: Boolean = false
 ) {
     val colors = LocalTikkColors.current
     val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val burstProgress = remember { Animatable(0f) }
+
+    val activeChecked = if (selectionMode) isSelected else checked
+    val outlineColor = if (colors.isDark) Color(0xFF48484A) else Color(0xFFC7C7CC)
 
     val scale by animateFloatAsState(
-        targetValue = if (checked) 1.06f else 1f,
+        targetValue = if (activeChecked) 1.06f else 1f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
         label = "sqCheckScale"
     )
     val checkDraw by animateFloatAsState(
-        targetValue = if (checked) 1f else 0f,
+        targetValue = if (activeChecked) 1f else 0f,
         animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
         label = "sqCheckDraw"
     )
     val fill by animateColorAsState(
-        targetValue = if (checked) colors.accent else Color.Transparent,
+        targetValue = if (activeChecked) colors.accent else Color.Transparent,
         animationSpec = tween(180),
         label = "sqCheckFill"
     )
     val border by animateColorAsState(
-        targetValue = if (checked) colors.accent else colors.textSecondary.copy(alpha = 0.6f),
+        targetValue = if (activeChecked) colors.accent else outlineColor,
         animationSpec = tween(180),
         label = "sqCheckBorder"
     )
@@ -106,16 +120,23 @@ fun MinimalSquareCheckbox(
                 if (hapticsEnabled) {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                 }
-                onCheckedChange(!checked)
+                if (!selectionMode && !checked) {
+                    scope.launch {
+                        burstProgress.snapTo(0.01f)
+                        burstProgress.animateTo(1f, tween(340))
+                        burstProgress.snapTo(0f)
+                    }
+                }
+                onCheckedChange(!activeChecked)
             },
         contentAlignment = Alignment.Center
     ) {
         Canvas(
             modifier = Modifier
-                .size(20.dp)
+                .size(22.dp)
                 .scale(scale)
         ) {
-            val r = 7.dp.toPx()
+            val r = if (selectionMode) size.minDimension / 2f else 7.dp.toPx()
             if (fill.alpha > 0f) {
                 drawRoundRect(
                     color = fill,
@@ -143,6 +164,22 @@ fun MinimalSquareCheckbox(
                     style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                 )
             }
+
+            // 6-dot accent particle burst
+            val bp = burstProgress.value
+            if (bp > 0.01f) {
+                val center = Offset(size.width * 0.5f, size.height * 0.5f)
+                val dist = (size.minDimension * 0.65f) + bp * 10.dp.toPx()
+                val alpha = (1f - bp).coerceIn(0f, 1f)
+                for (i in 0 until 6) {
+                    val angle = (i * 60f) * (PI.toFloat() / 180f)
+                    drawCircle(
+                        color = colors.accent.copy(alpha = alpha),
+                        radius = 2.dp.toPx() * (1f - bp * 0.5f),
+                        center = Offset(center.x + cos(angle) * dist, center.y + sin(angle) * dist)
+                    )
+                }
+            }
         }
     }
 }
@@ -154,6 +191,10 @@ fun TaskRow(
     listColorHex: String?,
     hapticsEnabled: Boolean,
     reduceMotion: Boolean,
+    selectionMode: Boolean = false,
+    isSelected: Boolean = false,
+    onToggleSelect: () -> Unit = {},
+    onEnterSelection: () -> Unit = {},
     onToggleDone: (Boolean) -> Unit,
     onDelete: () -> Unit,
     onClick: () -> Unit,
@@ -163,6 +204,7 @@ fun TaskRow(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalTikkColors.current
+    val haptics = LocalHapticFeedback.current
     val task = item.task
     val subtasks = item.orderedSubtasks
     val doneSubtasks = subtasks.count { it.isDone }
@@ -180,6 +222,7 @@ fun TaskRow(
 
     val dismissState = rememberSwipeToDismissBoxState(
         confirmValueChange = { value ->
+            if (selectionMode) return@rememberSwipeToDismissBoxState false
             when (value) {
                 SwipeToDismissBoxValue.StartToEnd -> {
                     onToggleDone(!task.isDone)
@@ -196,6 +239,8 @@ fun TaskRow(
 
     SwipeToDismissBox(
         state = dismissState,
+        enableDismissFromStartToEnd = !selectionMode,
+        enableDismissFromEndToStart = !selectionMode,
         modifier = modifier,
         backgroundContent = {
             val direction = dismissState.dismissDirection
@@ -232,26 +277,47 @@ fun TaskRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
-                .clickable(onClick = onClick)
-                .pointerInput(task.id) {
-                    detectDragGesturesAfterLongPress(
-                        onDragStart = { onDragStart() },
-                        onDrag = { change, dragAmount ->
-                            change.consume()
-                            onDragDelta(dragAmount.y)
+                .background(if (selectionMode && isSelected) colors.accent.copy(alpha = 0.08f) else Color.Transparent)
+                .pointerInput(task.id, selectionMode) {
+                    detectTapGestures(
+                        onTap = {
+                            if (selectionMode) onToggleSelect() else onClick()
                         },
-                        onDragEnd = { onDragEnd() },
-                        onDragCancel = { onDragEnd() }
+                        onLongPress = {
+                            if (!selectionMode) {
+                                if (hapticsEnabled) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                }
+                                onEnterSelection()
+                            }
+                        }
                     )
                 }
-                .padding(vertical = 4.dp),
+                .pointerInput(task.id, selectionMode) {
+                    if (!selectionMode) {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = { onDragStart() },
+                            onDrag = { change, dragAmount ->
+                                change.consume()
+                                onDragDelta(dragAmount.y)
+                            },
+                            onDragEnd = { onDragEnd() },
+                            onDragCancel = { onDragEnd() }
+                        )
+                    }
+                }
+                .padding(vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             MinimalSquareCheckbox(
                 checked = task.isDone,
-                onCheckedChange = onToggleDone,
+                onCheckedChange = {
+                    if (selectionMode) onToggleSelect() else onToggleDone(it)
+                },
                 hapticsEnabled = hapticsEnabled,
-                contentDescriptionText = if (task.isDone) "Mark ${task.title} incomplete" else "Mark ${task.title} complete"
+                contentDescriptionText = if (task.isDone) "Mark ${task.title} incomplete" else "Mark ${task.title} complete",
+                selectionMode = selectionMode,
+                isSelected = isSelected
             )
 
             Text(
@@ -277,7 +343,6 @@ fun TaskRow(
                     }
             )
 
-            // Optional single-line metadata on right: subtasks "2/5", time "6 PM", or list dot
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

@@ -46,10 +46,22 @@ interface PlanDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMilestone(milestone: PlanMilestone): Long
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPlans(plans: List<Plan>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertMilestones(milestones: List<PlanMilestone>)
+
     @Update
     suspend fun updateMilestone(milestone: PlanMilestone)
 
     @Delete
     suspend fun deleteMilestone(milestone: PlanMilestone)
+
+    @Query("DELETE FROM plan_milestones")
+    suspend fun deleteAllMilestones()
+
+    @Query("DELETE FROM plans")
+    suspend fun deleteAllPlans()
 }
 

@@ -1,10 +1,14 @@
 package com.tikk.app.ui.home
 
+import android.app.DatePickerDialog
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -45,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -64,6 +69,7 @@ import com.tikk.app.ui.mascot.BloopMood
 import com.tikk.app.ui.mascot.BloopMoods
 import com.tikk.app.ui.mascot.BloopReaction
 import com.tikk.app.ui.mascot.rememberBloopController
+import com.tikk.app.ui.theme.DangerRed
 import com.tikk.app.ui.theme.LavenderBlob
 import com.tikk.app.ui.theme.LocalTikkColors
 import com.tikk.app.ui.theme.PeachTint
@@ -87,6 +93,7 @@ fun HomeScreen(
     initialScrollIndex: Int = 0,
     initialScrollOffset: Int = 0,
     onScrollChanged: (Int, Int) -> Unit = { _, _ -> },
+    onDateRollover: (LocalDate) -> Unit = {},
     onShiftWeek: (Long) -> Unit,
     onJumpToWeek: (LocalDate) -> Unit,
     onToggleExpandedDay: (LocalDate) -> Unit,
@@ -95,6 +102,10 @@ fun HomeScreen(
     onToggleTaskDone: (Long, Boolean) -> Unit,
     onDeleteTask: (Long) -> Unit,
     onUndoDelete: () -> Unit,
+    onMarkTasksDoneBatch: (Set<Long>) -> Unit = {},
+    onMoveTasksBatch: (Set<Long>, LocalDate) -> Unit = { _, _ -> },
+    onDeleteTasksBatch: (Set<Long>) -> Unit = {},
+    onUndoBatchDelete: () -> Unit = {},
     onReorderTasks: (List<Long>) -> Unit,
     onOpenTaskDetail: (Long) -> Unit,
     onOpenSettings: () -> Unit,
@@ -110,6 +121,29 @@ fun HomeScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var showWeekPicker by remember { mutableStateOf(false) }
+    var pastDaysExpanded by remember { mutableStateOf(false) }
+
+    // Multi-select state
+    var selectedTaskIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    val selectionMode = selectedTaskIds.isNotEmpty()
+    var showBulkDeleteConfirm by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = selectionMode) {
+        selectedTaskIds = emptySet()
+    }
+
+    // Midnight rollover watcher
+    LaunchedEffect(Unit) {
+        var lastKnownDate = LocalDate.now()
+        while (true) {
+            delay(30_000L)
+            val nowDate = LocalDate.now()
+            if (nowDate != lastKnownDate) {
+                lastKnownDate = nowDate
+                onDateRollover(nowDate)
+            }
+        }
+    }
 
     var islandEvent by remember { mutableStateOf<StatusIslandEvent?>(null) }
     var eventSeq by remember { mutableLongStateOf(0L) }
@@ -187,7 +221,7 @@ fun HomeScreen(
             snackbarHost = {
                 SnackbarHost(
                     hostState = snackbarHostState,
-                    modifier = Modifier.padding(bottom = 92.dp)
+                    modifier = Modifier.padding(bottom = 96.dp)
                 ) { data ->
                     Box(
                         modifier = Modifier
@@ -220,37 +254,42 @@ fun HomeScreen(
             },
             containerColor = Color.Transparent
         ) { innerPadding ->
-            Column(
+            LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
+                    .statusBarsPadding()
+                    .padding(innerPadding),
+                contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 128.dp),
+                verticalArrangement = Arrangement.spacedBy(24.dp)
             ) {
-                // Sticky Status Island at the very top
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(top = 8.dp, bottom = 6.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    StatusIsland(
-                        streakCount = uiState.currentStreak,
-                        todayProgress = uiState.todayProgress,
-                        weekBubbles = uiState.weekBubbles,
-                        latestEvent = islandEvent,
-                        hazeState = hazeState,
-                        reduceMotion = uiState.reduceMotion
-                    )
-                }
-
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 120.dp),
-                    verticalArrangement = Arrangement.spacedBy(24.dp)
-                ) {
-                    // Minimal Top bar: Black week pill left + glass settings circle right
-                    item(key = "top_bar") {
+                // Top bar: Selection bar OR normal Week pill + Settings button
+                item(key = "top_bar") {
+                    if (selectionMode) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${selectedTaskIds.size} selected",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = colors.textPrimary
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(onClick = {
+                                    val allIds = uiState.rollingDays.flatMap { it.openTasks + it.completedTasks }
+                                        .map { it.task.id }.toSet()
+                                    selectedTaskIds = allIds
+                                }) {
+                                    Text("Select all", color = colors.accent)
+                                }
+                                TextButton(onClick = { selectedTaskIds = emptySet() }) {
+                                    Text("Cancel", color = colors.textSecondary)
+                                }
+                            }
+                        }
+                    } else {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -291,125 +330,298 @@ fun HomeScreen(
                             }
                         }
                     }
+                }
 
-                    // Streak Hero (glass card)
-                    item(key = "streak_hero") {
-                        StreakHeroCard(
-                            streakCount = uiState.currentStreak,
-                            bestStreak = uiState.bestStreak,
-                            streakOnly100Percent = uiState.streakOnly100Percent,
-                            weekBubbles = uiState.weekBubbles,
-                            todayProgress = uiState.todayProgress,
-                            bloopController = bloopController,
-                            speechText = defaultSpeech,
-                            reduceMotion = uiState.reduceMotion,
-                            hazeState = hazeState,
-                            scrollCollapseFraction = scrollCollapseFraction,
-                            onOrbClick = {
-                                onExpandToday()
-                                scope.launch { listState.animateScrollToItem(3) }
-                            },
-                            onBloopTap = { soundPlayer.playBoop(uiState.soundsEnabled) }
-                        )
-                    }
+                // Streak Hero (glass card)
+                item(key = "streak_hero") {
+                    StreakHeroCard(
+                        streakCount = uiState.currentStreak,
+                        bestStreak = uiState.bestStreak,
+                        streakOnly100Percent = uiState.streakOnly100Percent,
+                        weekBubbles = uiState.weekBubbles,
+                        todayProgress = uiState.todayProgress,
+                        bloopController = bloopController,
+                        speechText = defaultSpeech,
+                        reduceMotion = uiState.reduceMotion,
+                        hazeState = hazeState,
+                        scrollCollapseFraction = scrollCollapseFraction,
+                        onOrbClick = {
+                            onExpandToday()
+                            scope.launch { listState.animateScrollToItem(3) }
+                        },
+                        onBloopTap = { soundPlayer.playBoop(uiState.soundsEnabled) }
+                    )
+                }
 
-                    // Mini stats row (3 soft flat tiles, collapses on scroll)
-                    item(key = "mini_stats") {
-                        AnimatedVisibility(
-                            visible = !isScrolled,
-                            enter = expandVertically() + fadeIn(),
-                            exit = shrinkVertically() + fadeOut()
+                // Mini stats row (3 soft flat tiles, collapses on scroll)
+                item(key = "mini_stats") {
+                    AnimatedVisibility(
+                        visible = !isScrolled,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                MiniStatTile(
-                                    iconRes = AppIcons.Calendar,
-                                    number = uiState.doneThisMonth.toString(),
-                                    caption = "this month",
-                                    tintColor = colors.accent.copy(alpha = 0.05f),
-                                    modifier = Modifier.weight(1f)
-                                )
-                                MiniStatTile(
-                                    iconRes = AppIcons.Check,
-                                    number = uiState.totalAllTime.toString(),
-                                    caption = "all time",
-                                    tintColor = PeachTint.copy(alpha = 0.06f),
-                                    modifier = Modifier.weight(1f)
-                                )
-                                MiniStatTile(
-                                    iconRes = AppIcons.Trophy,
-                                    number = uiState.bestStreak.toString(),
-                                    caption = "best streak",
-                                    tintColor = LavenderBlob.copy(alpha = 0.08f),
-                                    modifier = Modifier.weight(1f)
-                                )
+                            MiniStatTile(
+                                iconRes = AppIcons.Calendar,
+                                number = uiState.doneThisMonth.toString(),
+                                caption = "this month",
+                                tintColor = colors.accent.copy(alpha = 0.05f),
+                                modifier = Modifier.weight(1f)
+                            )
+                            MiniStatTile(
+                                iconRes = AppIcons.Check,
+                                number = uiState.totalAllTime.toString(),
+                                caption = "all time",
+                                tintColor = PeachTint.copy(alpha = 0.06f),
+                                modifier = Modifier.weight(1f)
+                            )
+                            MiniStatTile(
+                                iconRes = AppIcons.Trophy,
+                                number = uiState.bestStreak.toString(),
+                                caption = "best streak",
+                                tintColor = LavenderBlob.copy(alpha = 0.08f),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+
+                // Rolling days: TODAY first, then next 7 days
+                item(key = "rolling_days") {
+                    BoldDaysList(
+                        days = uiState.rollingDays,
+                        expandedDate = uiState.expandedDate,
+                        listColorMap = uiState.listColorMap,
+                        hapticsEnabled = uiState.hapticsEnabled,
+                        reduceMotion = uiState.reduceMotion,
+                        hazeState = hazeState,
+                        selectionMode = selectionMode,
+                        selectedTaskIds = selectedTaskIds,
+                        onToggleSelect = { id ->
+                            selectedTaskIds = if (id in selectedTaskIds) selectedTaskIds - id else selectedTaskIds + id
+                        },
+                        onEnterSelection = { id ->
+                            selectedTaskIds = setOf(id)
+                        },
+                        onToggleDay = onToggleExpandedDay,
+                        onShiftWeek = onShiftWeek,
+                        onAddTaskInline = onAddTaskInline,
+                        onToggleTaskDone = { taskId, done ->
+                            val taskTitle = uiState.rollingDays
+                                .flatMap { it.openTasks + it.completedTasks }
+                                .firstOrNull { it.task.id == taskId }?.task?.title ?: "Task"
+                            val wasZeroDoneToday = uiState.todayProgress.doneCount == 0
+                            val willBe100 = done && uiState.todayProgress.totalCount > 0 &&
+                                (uiState.todayProgress.doneCount + 1) >= uiState.todayProgress.totalCount
+
+                            onToggleTaskDone(taskId, done)
+
+                            eventSeq += 1L
+                            islandEvent = StatusIslandEvent(
+                                id = eventSeq,
+                                title = taskTitle,
+                                isDone = done,
+                                isFirstOfDay = done && wasZeroDoneToday,
+                                is100Percent = willBe100
+                            )
+
+                            if (done) {
+                                bloopController.react(BloopReaction.HappyPop)
+                                soundPlayer.playPop(uiState.soundsEnabled)
+                                if (tickPhrases.isNotEmpty()) {
+                                    bloopController.showSpeech(
+                                        tickPhrases[Random.nextInt(tickPhrases.size)],
+                                        force = true
+                                    )
+                                }
                             }
+                        },
+                        onDeleteTask = { item ->
+                            onDeleteTask(item.task.id)
+                            scope.launch {
+                                snackbarHostState.currentSnackbarData?.dismiss()
+                                val dismissJob = launch {
+                                    delay(5000L)
+                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                }
+                                val res = snackbarHostState.showSnackbar(
+                                    message = "Deleted \"${item.task.title}\"",
+                                    actionLabel = "Undo",
+                                    duration = SnackbarDuration.Indefinite
+                                )
+                                dismissJob.cancel()
+                                if (res == SnackbarResult.ActionPerformed) onUndoDelete()
+                            }
+                        },
+                        onOpenTaskDetail = onOpenTaskDetail,
+                        onReorderTasks = onReorderTasks
+                    )
+                }
+
+                // Collapsible PAST DAYS section (last 7 days)
+                val nonEmptyPast = uiState.pastDays.filter { it.progress.totalCount > 0 }
+                if (nonEmptyPast.isNotEmpty()) {
+                    item(key = "past_days_header") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable { pastDaysExpanded = !pastDaysExpanded }
+                                .padding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "PAST DAYS (${nonEmptyPast.size})",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = colors.textSecondary
+                            )
+                            Text(
+                                text = if (pastDaysExpanded) "Hide" else "Show",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = colors.accent
+                            )
                         }
                     }
 
-                    // Bold Days list (Monday -> Sunday)
-                    item(key = "days_list") {
-                        BoldDaysList(
-                            days = uiState.weekDays,
-                            expandedDate = uiState.expandedDate,
-                            listColorMap = uiState.listColorMap,
-                            hapticsEnabled = uiState.hapticsEnabled,
-                            reduceMotion = uiState.reduceMotion,
-                            onToggleDay = onToggleExpandedDay,
-                            onShiftWeek = onShiftWeek,
-                            onAddTaskInline = onAddTaskInline,
-                            onToggleTaskDone = { taskId, done ->
-                                val taskTitle = uiState.weekDays
-                                    .flatMap { it.openTasks + it.completedTasks }
-                                    .firstOrNull { it.task.id == taskId }?.task?.title ?: "Task"
-                                val wasZeroDoneToday = uiState.todayProgress.doneCount == 0
-                                val willBe100 = done && uiState.todayProgress.totalCount > 0 &&
-                                    (uiState.todayProgress.doneCount + 1) >= uiState.todayProgress.totalCount
+                    if (pastDaysExpanded) {
+                        item(key = "past_days_list") {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .alpha(0.65f),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                nonEmptyPast.forEach { past ->
+                                    Surface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = colors.surfaceFlat
+                                    ) {
+                                        Column(modifier = Modifier.padding(14.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "${past.dayNameUpper} · ${past.dateFormatted}",
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = colors.textSecondary
+                                                )
+                                                Text(
+                                                    text = "${past.progress.percentage}% · ${past.openTasks.size} left",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = colors.textSecondary
+                                                )
+                                            }
+                                            past.openTasks.forEach { openItem ->
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(top = 6.dp),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(
+                                                        text = openItem.task.title,
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = colors.textPrimary,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    TextButton(onClick = {
+                                                        onMoveTasksBatch(setOf(openItem.task.id), LocalDate.now())
+                                                    }) {
+                                                        Text("Move to today", color = colors.accent)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
-                                onToggleTaskDone(taskId, done)
+        // Status Island (HIDDEN by default, drops from top-centre ONLY on task tick/untick)
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 6.dp)
+        ) {
+            StatusIsland(
+                streakCount = uiState.currentStreak,
+                todayProgress = uiState.todayProgress,
+                latestEvent = islandEvent,
+                hazeState = hazeState,
+                reduceMotion = uiState.reduceMotion
+            )
+        }
 
-                                eventSeq += 1L
-                                islandEvent = StatusIslandEvent(
-                                    id = eventSeq,
-                                    title = taskTitle,
-                                    isDone = done,
-                                    isFirstOfDay = done && wasZeroDoneToday,
-                                    is100Percent = willBe100
+        // Multi-select liquid-glass action bar at bottom
+        AnimatedVisibility(
+            visible = selectionMode,
+            enter = slideInVertically { it } + fadeIn(),
+            exit = slideOutVertically { it } + fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 24.dp, vertical = 100.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .liquidGlass(hazeState = hazeState, shape = CircleShape, cornerRadius = 28.dp, stronger = true)
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = {
+                        onMarkTasksDoneBatch(selectedTaskIds)
+                        selectedTaskIds = emptySet()
+                    }) {
+                        Text("Mark done", color = colors.accent)
+                    }
+                    TextButton(onClick = {
+                        val today = LocalDate.now()
+                        DatePickerDialog(
+                            context,
+                            { _, y, m, d ->
+                                onMoveTasksBatch(selectedTaskIds, LocalDate.of(y, m + 1, d))
+                                selectedTaskIds = emptySet()
+                            },
+                            today.year, today.monthValue - 1, today.dayOfMonth
+                        ).show()
+                    }) {
+                        Text("Move to day", color = colors.textPrimary)
+                    }
+                    TextButton(onClick = {
+                        if (selectedTaskIds.size > 10) {
+                            showBulkDeleteConfirm = true
+                        } else {
+                            val ids = selectedTaskIds
+                            onDeleteTasksBatch(ids)
+                            selectedTaskIds = emptySet()
+                            scope.launch {
+                                snackbarHostState.currentSnackbarData?.dismiss()
+                                val res = snackbarHostState.showSnackbar(
+                                    message = "Deleted ${ids.size} tasks",
+                                    actionLabel = "Undo",
+                                    duration = SnackbarDuration.Short
                                 )
-
-                                if (done) {
-                                    bloopController.react(BloopReaction.HappyPop)
-                                    soundPlayer.playPop(uiState.soundsEnabled)
-                                    if (tickPhrases.isNotEmpty()) {
-                                        bloopController.showSpeech(
-                                            tickPhrases[Random.nextInt(tickPhrases.size)],
-                                            force = true
-                                        )
-                                    }
-                                }
-                            },
-                            onDeleteTask = { item ->
-                                onDeleteTask(item.task.id)
-                                scope.launch {
-                                    snackbarHostState.currentSnackbarData?.dismiss()
-                                    val dismissJob = launch {
-                                        delay(5000L)
-                                        snackbarHostState.currentSnackbarData?.dismiss()
-                                    }
-                                    val res = snackbarHostState.showSnackbar(
-                                        message = "Deleted \"${item.task.title}\"",
-                                        actionLabel = "Undo",
-                                        duration = SnackbarDuration.Indefinite
-                                    )
-                                    dismissJob.cancel()
-                                    if (res == SnackbarResult.ActionPerformed) onUndoDelete()
-                                }
-                            },
-                            onOpenTaskDetail = onOpenTaskDetail,
-                            onReorderTasks = onReorderTasks
-                        )
+                                if (res == SnackbarResult.ActionPerformed) onUndoBatchDelete()
+                            }
+                        }
+                    }) {
+                        Text("Delete", color = DangerRed)
                     }
                 }
             }
@@ -418,6 +630,33 @@ fun HomeScreen(
         ConfettiOverlay(
             trigger = uiState.shouldTriggerConfetti,
             onFinished = onDismissConfetti
+        )
+    }
+
+    if (showBulkDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showBulkDeleteConfirm = false },
+            title = { Text("Delete ${selectedTaskIds.size} tasks?") },
+            text = { Text("You can undo this right after from the snackbar.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showBulkDeleteConfirm = false
+                    val ids = selectedTaskIds
+                    onDeleteTasksBatch(ids)
+                    selectedTaskIds = emptySet()
+                    scope.launch {
+                        val res = snackbarHostState.showSnackbar(
+                            message = "Deleted ${ids.size} tasks",
+                            actionLabel = "Undo",
+                            duration = SnackbarDuration.Short
+                        )
+                        if (res == SnackbarResult.ActionPerformed) onUndoBatchDelete()
+                    }
+                }) { Text("Delete", color = DangerRed) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBulkDeleteConfirm = false }) { Text("Cancel") }
+            }
         )
     }
 

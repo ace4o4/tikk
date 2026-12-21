@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.geometry.Offset
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -241,16 +242,15 @@ class BloopController(
     }
 
     private fun startIdleLoops() {
-        // 1. Frame loop: breathing + mood loop + blob wobble + particles (~60fps)
+        // 1. Continuous vsync frame loop: breathing + mood loop + blob wobble + particles
         scope.launch {
             var elapsed = 0f
-            var lastTimeNs = System.nanoTime()
+            var lastTimeNs = 0L
             var particleTimer = 0f
             while (isActive) {
-                delay(16L)
-                val nowNs = System.nanoTime()
-                val dt = ((nowNs - lastTimeNs) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                lastTimeNs = nowNs
+                val frameNs = withFrameNanos { it }
+                val dt = if (lastTimeNs == 0L) 0.016f else ((frameNs - lastTimeNs) / 1_000_000_000f).coerceIn(0f, 0.05f)
+                lastTimeNs = frameNs
 
                 if (!isActiveOnScreen) continue
 

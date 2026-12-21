@@ -48,6 +48,8 @@ data class HomeUiState(
     val weekLabel: String = "",
     val expandedDate: LocalDate? = LocalDate.now(),
     val weekDays: List<DaySectionUi> = emptyList(),
+    val rollingDays: List<DaySectionUi> = emptyList(),
+    val pastDays: List<DaySectionUi> = emptyList(),
     val weekBubbles: List<WeekDayBubble> = emptyList(),
     val todayProgress: ProgressResult = ProgressResult(0, 0, 0, 0f),
     val currentStreak: Int = 0,
@@ -76,8 +78,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     )
     private val expandedDate = MutableStateFlow<LocalDate?>(LocalDate.now())
     private val confettiTrigger = MutableStateFlow(false)
+    private val todayTicker = MutableStateFlow(LocalDate.now())
 
     private var lastDeletedSnapshot: TaskWithSubtasks? = null
+    private var lastDeletedBatch: List<TaskWithSubtasks> = emptyList()
 
     init {
         viewModelScope.launch {
@@ -91,10 +95,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         repository.observeAllTasksWithSubtasks(),
         preferences.settings,
         selectedWeekStart,
-        combine(expandedDate, confettiTrigger) { exp, conf -> exp to conf }
+        combine(expandedDate, confettiTrigger, todayTicker) { exp, conf, td -> Triple(exp, conf, td) }
     ) { lists, allTasks, settings, weekStart, flags ->
-        val (expanded, showConfetti) = flags
-        val today = LocalDate.now()
+        val (expanded, showConfetti, today) = flags
 
         val listColorMap = lists.associate { it.id to it.colorHex }
 
@@ -111,8 +114,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
         val tasksByDate = allTasks.groupBy { effectiveDate(it) }
 
-        val weekDays = (0L..6L).map { offset ->
-            val date = weekStart.plusDays(offset)
+        fun buildDaySection(date: LocalDate): DaySectionUi {
             val dayTasks = tasksByDate[date].orEmpty()
             val inputs = dayTasks.map {
                 TaskProgressInput(
@@ -127,7 +129,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             val open = dayTasks.filter { !it.task.isDone }.sortedBy { it.task.sortOrder }
             val completed = dayTasks.filter { it.task.isDone }.sortedByDescending { it.task.completedAt ?: 0L }
 
-            DaySectionUi(
+            return DaySectionUi(
                 date = date,
                 dayNameUpper = date.dayOfWeek.name,
                 dateFormatted = date.format(DateTimeFormatter.ofPattern("d MMM yyyy")),
@@ -140,6 +142,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 is100PercentPast = date.isBefore(today) && progress.totalCount > 0 && progress.percentage == 100
             )
         }
+
+        val weekDays = (0L..6L).map { offset -> buildDaySection(weekStart.plusDays(offset)) }
+        // Rolling days: TODAY first, then next 7 consecutive days
+        val rollingDays = (0L..7L).map { offset -> buildDaySection(today.plusDays(offset)) }
+        // Past days: last 7 days before today (most recent first)
+        val pastDays = (1L..7L).map { offset -> buildDaySection(today.minusDays(offset)) }
 
         val todayInputs = tasksByDate[today].orEmpty().map {
             TaskProgressInput(
@@ -221,6 +229,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             weekLabel = weekLabel,
             expandedDate = expanded,
             weekDays = weekDays,
+            rollingDays = rollingDays,
+            pastDays = pastDays,
             weekBubbles = weekBubbles,
             todayProgress = todayProgress,
             currentStreak = currentStreak,
@@ -319,7 +329,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             repository.toggleTaskDone(taskId, isDone)
             if (isDone) {
                 ReminderScheduler.cancel(app, taskId)
+                androidx.core.app.NotificationManagerCompat.from(app).cancel(taskId.toInt())
                 checkCelebration()
+            } else {
+                val task = repository.getTaskById(taskId)
+                val rem = task?.reminderAt
+                if (rem != null && rem > System.currentTimeMillis()) {
+                    ReminderScheduler.schedule(app, task.id, task.title, rem)
+                }
             }
             TikkWidgetUpdater.requestUpdate(app)
         }
@@ -377,6 +394,56 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val task = repository.getTaskById(taskId) ?: return@launch
             repository.updateTask(task.copy(dueDate = targetDate))
+            TikkWidgetUpdater.requestUpdate(app)
+        }
+    }
+
+    fun onDateRollover(newToday: LocalDate = LocalDate.now()) {
+        todayTicker.value = newToday
+        expandedDate.value = newToday
+        selectedWeekStart.value = newToday.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+    }
+
+    fun markTasksDone(ids: Set<Long>) {
+        viewModelScope.launch {
+            ids.forEach { id ->
+                repository.toggleTaskDone(id, true)
+                ReminderScheduler.cancel(app, id)
+                androidx.core.app.NotificationManagerCompat.from(app).cancel(id.toInt())
+            }
+            TikkWidgetUpdater.requestUpdate(app)
+        }
+    }
+
+    fun moveTasksToDate(ids: Set<Long>, targetDate: LocalDate) {
+        viewModelScope.launch {
+            ids.forEach { id ->
+                val t = repository.getTaskById(id) ?: return@forEach
+                repository.updateTask(t.copy(dueDate = targetDate))
+            }
+            TikkWidgetUpdater.requestUpdate(app)
+        }
+    }
+
+    fun deleteTasksBatch(ids: Set<Long>) {
+        viewModelScope.launch {
+            val deleted = mutableListOf<TaskWithSubtasks>()
+            ids.forEach { id ->
+                repository.deleteTask(id)?.let { deleted.add(it) }
+                ReminderScheduler.cancel(app, id)
+                androidx.core.app.NotificationManagerCompat.from(app).cancel(id.toInt())
+            }
+            lastDeletedBatch = deleted
+            TikkWidgetUpdater.requestUpdate(app)
+        }
+    }
+
+    fun undoBatchDelete() {
+        val batch = lastDeletedBatch
+        if (batch.isEmpty()) return
+        lastDeletedBatch = emptyList()
+        viewModelScope.launch {
+            batch.forEach { repository.restoreTask(it) }
             TikkWidgetUpdater.requestUpdate(app)
         }
     }

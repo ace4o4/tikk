@@ -2,10 +2,15 @@ package com.tikk.app.ui.plans
 
 import android.app.DatePickerDialog
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,8 +23,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,6 +43,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -52,7 +61,9 @@ import androidx.compose.ui.unit.dp
 import com.tikk.app.data.entities.Plan
 import com.tikk.app.data.entities.PlanMilestone
 import com.tikk.app.data.entities.TaskWithSubtasks
+import com.tikk.app.ui.components.CollapsedGlassTopBar
 import com.tikk.app.ui.components.ConfettiOverlay
+import com.tikk.app.ui.components.LargeHeaderBlock
 import com.tikk.app.ui.components.MinimalSquareCheckbox
 import com.tikk.app.ui.components.liquidGlass
 import com.tikk.app.ui.icons.AppIcons
@@ -86,29 +97,76 @@ fun PlansScreen(
     val colors = LocalTikkColors.current
     var showCreateDialog by remember { mutableStateOf(false) }
     var expandedPlanId by remember { mutableStateOf<Long?>(null) }
+    val listState = rememberLazyListState()
+
+    val collapseFraction by remember {
+        derivedStateOf {
+            if (listState.firstVisibleItemIndex > 0) 1f
+            else (listState.firstVisibleItemScrollOffset / 180f).coerceIn(0f, 1f)
+        }
+    }
+    val showCollapsedBar by remember {
+        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 120 }
+    }
+
+    val newPlanInteraction = remember { MutableInteractionSource() }
+    val newPlanPressed by newPlanInteraction.collectIsPressedAsState()
+    val newPlanScale by animateFloatAsState(
+        targetValue = if (newPlanPressed) 0.94f else 1f,
+        animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
+        label = "newPlanSquish"
+    )
 
     Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 120.dp),
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding(),
+            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 0.dp, bottom = 120.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             item(key = "plans_header") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Plans", style = MaterialTheme.typography.headlineMedium, color = colors.textPrimary)
-                    Button(
-                        onClick = { showCreateDialog = true },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = Color.White)
-                    ) {
-                        TikkIcon(AppIcons.Plus, tint = Color.White, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.size(6.dp))
-                        Text("New Plan")
-                    }
+                Column {
+                    LargeHeaderBlock(
+                        titleUpper = "PLANS",
+                        subtitle = "${uiState.activePlans.size} active · ${uiState.achievedPlans.size} achieved",
+                        collapseFraction = collapseFraction,
+                        trailing = {
+                            Box(
+                                modifier = Modifier
+                                    .height(40.dp)
+                                    .graphicsLayer {
+                                        scaleX = newPlanScale
+                                        scaleY = newPlanScale
+                                    }
+                                    .liquidGlass(
+                                        hazeState = hazeState,
+                                        shape = CircleShape,
+                                        cornerRadius = 20.dp
+                                    )
+                                    .clickable(
+                                        interactionSource = newPlanInteraction,
+                                        indication = null
+                                    ) { showCreateDialog = true }
+                                    .padding(horizontal = 14.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    TikkIcon(AppIcons.Plus, tint = colors.accent, modifier = Modifier.size(16.dp))
+                                    Text(
+                                        text = "New plan",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = colors.textPrimary
+                                    )
+                                }
+                            }
+                        }
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
                 }
             }
 
@@ -276,6 +334,13 @@ fun PlansScreen(
                 }
             }
         }
+
+        CollapsedGlassTopBar(
+            titleUpper = "PLANS",
+            visible = showCollapsedBar,
+            hazeState = hazeState,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
 
         ConfettiOverlay(
             trigger = uiState.celebratePlanTitle != null,

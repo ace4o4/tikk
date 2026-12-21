@@ -117,7 +117,7 @@ class TikkRepository(
     }
 
     suspend fun updateTask(task: Task) = withContext(Dispatchers.IO) {
-        taskDao.update(task)
+        taskDao.update(task.copy(updatedAt = System.currentTimeMillis()))
         recordTodaySnapshot()
     }
 
@@ -321,6 +321,33 @@ class TikkRepository(
         planDao.deletePlan(plan)
     }
 
+    suspend fun clearAllCompletedTasks() = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            val completed = taskDao.getAllWithSubtasks().filter { it.task.isDone }
+            completed.forEach { taskDao.deleteById(it.task.id) }
+        }
+        recordTodaySnapshot()
+    }
+
+    suspend fun deleteAllPlans() = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            planDao.deleteAllMilestones()
+            planDao.deleteAllPlans()
+        }
+    }
+
+    suspend fun resetAllData() = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            subtaskDao.deleteAll()
+            taskDao.deleteAll()
+            listDao.deleteAll()
+            dailyStatDao.deleteAll()
+            planDao.deleteAllMilestones()
+            planDao.deleteAllPlans()
+        }
+        ensureDefaultLists()
+    }
+
     suspend fun scheduleMilestoneToDate(milestone: PlanMilestone, date: LocalDate) {
         addTask(
             listId = TikkDatabase.TODAY_LIST_ID,
@@ -376,21 +403,138 @@ class TikkRepository(
         lists: List<TaskList>,
         tasks: List<Task>,
         subtasks: List<Subtask>,
-        stats: List<DailyStat>
+        stats: List<DailyStat>,
+        plans: List<Plan> = emptyList(),
+        milestones: List<PlanMilestone> = emptyList()
     ) = withContext(Dispatchers.IO) {
         db.withTransaction {
             subtaskDao.deleteAll()
             taskDao.deleteAll()
             listDao.deleteAll()
             dailyStatDao.deleteAll()
+            planDao.deleteAllMilestones()
+            planDao.deleteAllPlans()
 
             listDao.insertAll(lists)
             taskDao.insertAll(tasks)
             subtaskDao.insertAll(subtasks)
             dailyStatDao.insertAll(stats)
+            if (plans.isNotEmpty()) planDao.insertPlans(plans)
+            if (milestones.isNotEmpty()) planDao.insertMilestones(milestones)
         }
         ensureDefaultLists()
         recordTodaySnapshot()
+    }
+
+    suspend fun mergeAllData(
+        incomingLists: List<TaskList>,
+        incomingTasks: List<Task>,
+        incomingSubtasks: List<Subtask>,
+        incomingStats: List<DailyStat>,
+        incomingPlans: List<Plan>,
+        incomingMilestones: List<PlanMilestone>
+    ) = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            // Merge lists by uuid (newer updatedAt wins)
+            val existingLists = listDao.getAll().associateBy { it.uuid }.toMutableMap()
+            val listIdMap = mutableMapOf<Long, Long>()
+            for (inc in incomingLists) {
+                val cur = existingLists[inc.uuid]
+                if (cur == null) {
+                    val newId = listDao.insert(inc.copy(id = 0))
+                    listIdMap[inc.id] = newId
+                    existingLists[inc.uuid] = inc.copy(id = newId)
+                } else {
+                    listIdMap[inc.id] = cur.id
+                    if (inc.updatedAt > cur.updatedAt) {
+                        listDao.update(inc.copy(id = cur.id))
+                    }
+                }
+            }
+
+            // Merge plans by uuid
+            val existingPlans = planDao.getAllPlansWithMilestones().map { it.plan }.associateBy { it.uuid }.toMutableMap()
+            val planIdMap = mutableMapOf<Long, Long>()
+            for (inc in incomingPlans) {
+                val cur = existingPlans[inc.uuid]
+                if (cur == null) {
+                    val newId = planDao.insertPlan(inc.copy(id = 0))
+                    planIdMap[inc.id] = newId
+                } else {
+                    planIdMap[inc.id] = cur.id
+                    if (inc.updatedAt > cur.updatedAt) {
+                        planDao.updatePlan(inc.copy(id = cur.id))
+                    }
+                }
+            }
+
+            // Merge milestones by uuid
+            val existingMs = planDao.getAllPlansWithMilestones().flatMap { it.milestones }.associateBy { it.uuid }
+            val msIdMap = mutableMapOf<Long, Long>()
+            for (inc in incomingMilestones) {
+                val targetPlanId = planIdMap[inc.planId] ?: inc.planId
+                val cur = existingMs[inc.uuid]
+                if (cur == null) {
+                    val newId = planDao.insertMilestone(inc.copy(id = 0, planId = targetPlanId))
+                    msIdMap[inc.id] = newId
+                } else {
+                    msIdMap[inc.id] = cur.id
+                    if (inc.updatedAt > cur.updatedAt) {
+                        planDao.updateMilestone(inc.copy(id = cur.id, planId = targetPlanId))
+                    }
+                }
+            }
+
+            // Merge tasks by uuid
+            val existingTasks = taskDao.getAllWithSubtasks().map { it.task }.associateBy { it.uuid }
+            val taskIdMap = mutableMapOf<Long, Long>()
+            for (inc in incomingTasks) {
+                val targetListId = listIdMap[inc.listId] ?: TikkDatabase.TODAY_LIST_ID
+                val targetPlanId = inc.planId?.let { planIdMap[it] ?: it }
+                val targetMsId = inc.milestoneId?.let { msIdMap[it] ?: it }
+                val cur = existingTasks[inc.uuid]
+                if (cur == null) {
+                    val newId = taskDao.insert(
+                        inc.copy(id = 0, listId = targetListId, planId = targetPlanId, milestoneId = targetMsId)
+                    )
+                    taskIdMap[inc.id] = newId
+                } else {
+                    taskIdMap[inc.id] = cur.id
+                    if (inc.updatedAt > cur.updatedAt) {
+                        taskDao.update(
+                            inc.copy(id = cur.id, listId = targetListId, planId = targetPlanId, milestoneId = targetMsId)
+                        )
+                    }
+                }
+            }
+
+            // Merge subtasks by uuid
+            val existingSubs = subtaskDao.getAll().associateBy { it.uuid }
+            for (inc in incomingSubtasks) {
+                val targetTaskId = taskIdMap[inc.taskId] ?: continue
+                val cur = existingSubs[inc.uuid]
+                if (cur == null) {
+                    subtaskDao.insert(inc.copy(id = 0, taskId = targetTaskId))
+                } else if (inc.updatedAt > cur.updatedAt) {
+                    subtaskDao.update(inc.copy(id = cur.id, taskId = targetTaskId))
+                }
+            }
+
+            // Merge daily stats by date
+            val existingStats = dailyStatDao.getAll().associateBy { it.date }
+            for (inc in incomingStats) {
+                val cur = existingStats[inc.date]
+                if (cur == null || inc.updatedAt > cur.updatedAt) {
+                    dailyStatDao.upsert(inc)
+                }
+            }
+        }
+        ensureDefaultLists()
+        recordTodaySnapshot()
+    }
+
+    suspend fun hasUserTasks(): Boolean = withContext(Dispatchers.IO) {
+        taskDao.getAllWithSubtasks().isNotEmpty()
     }
 
     suspend fun recordTodaySnapshot(today: LocalDate = LocalDate.now()) = withContext(Dispatchers.IO) {

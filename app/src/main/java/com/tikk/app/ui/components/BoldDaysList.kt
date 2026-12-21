@@ -8,6 +8,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -22,12 +24,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,7 +43,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -50,7 +58,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.tikk.app.data.entities.TaskWithSubtasks
 import com.tikk.app.ui.home.DaySectionUi
+import com.tikk.app.ui.icons.AppIcons
+import com.tikk.app.ui.icons.TikkIcon
 import com.tikk.app.ui.theme.LocalTikkColors
+import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -64,6 +75,11 @@ fun BoldDaysList(
     listColorMap: Map<Long, String>,
     hapticsEnabled: Boolean,
     reduceMotion: Boolean,
+    hazeState: HazeState? = null,
+    selectionMode: Boolean = false,
+    selectedTaskIds: Set<Long> = emptySet(),
+    onToggleSelect: (Long) -> Unit = {},
+    onEnterSelection: (Long) -> Unit = {},
     onToggleDay: (LocalDate) -> Unit,
     onShiftWeek: (Long) -> Unit,
     onAddTaskInline: (LocalDate, String) -> Unit,
@@ -99,6 +115,11 @@ fun BoldDaysList(
                 listColorMap = listColorMap,
                 hapticsEnabled = hapticsEnabled,
                 reduceMotion = reduceMotion,
+                hazeState = hazeState,
+                selectionMode = selectionMode,
+                selectedTaskIds = selectedTaskIds,
+                onToggleSelect = onToggleSelect,
+                onEnterSelection = onEnterSelection,
                 onToggleExpand = { onToggleDay(day.date) },
                 onAddTaskInline = { title -> onAddTaskInline(day.date, title) },
                 onToggleTaskDone = onToggleTaskDone,
@@ -123,6 +144,11 @@ private fun DayAccordionRow(
     listColorMap: Map<Long, String>,
     hapticsEnabled: Boolean,
     reduceMotion: Boolean,
+    hazeState: HazeState?,
+    selectionMode: Boolean,
+    selectedTaskIds: Set<Long>,
+    onToggleSelect: (Long) -> Unit,
+    onEnterSelection: (Long) -> Unit,
     onToggleExpand: () -> Unit,
     onAddTaskInline: (String) -> Unit,
     onToggleTaskDone: (Long, Boolean) -> Unit,
@@ -132,9 +158,9 @@ private fun DayAccordionRow(
 ) {
     val colors = LocalTikkColors.current
     val scope = rememberCoroutineScope()
+    val inlineFocus = remember { FocusRequester() }
     var inlineDraft by remember(day.date) { mutableStateOf("") }
 
-    // 600ms glide delay before moving newly ticked task into Done group
     val recentlyTickedIds = remember(day.date) { mutableStateMapOf<Long, Boolean>() }
 
     val displayOpen = remember(day.openTasks, day.completedTasks, recentlyTickedIds.toMap()) {
@@ -154,13 +180,27 @@ private fun DayAccordionRow(
         animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow),
         label = "dayProgressLine"
     )
+    val dayScale by animateFloatAsState(
+        targetValue = if (isExpanded && !reduceMotion) 1.03f else 1f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+        label = "dayTitleScale"
+    )
 
-    Column(
-        modifier = Modifier
+    val rowContainerModifier = if (day.isToday) {
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp)
+            .liquidGlass(hazeState = hazeState, shape = RoundedCornerShape(22.dp), cornerRadius = 22.dp)
+            .background(colors.accent.copy(alpha = 0.06f))
+            .padding(horizontal = 14.dp, vertical = 14.dp)
+    } else {
+        Modifier
             .fillMaxWidth()
             .padding(vertical = 14.dp)
-    ) {
-        // Header row
+            .alpha(if (day.isPast) 0.45f else 1f)
+    }
+
+    Column(modifier = rowContainerModifier) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -170,15 +210,37 @@ private fun DayAccordionRow(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = day.dayNameUpper,
-                style = if (isExpanded) MaterialTheme.typography.displayMedium else MaterialTheme.typography.displaySmall,
-                color = when {
-                    day.isToday -> colors.accent
-                    day.isPast && day.progress.totalCount == 0 -> colors.textSecondary
-                    else -> colors.textPrimary
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.graphicsLayer {
+                    scaleX = dayScale
+                    scaleY = dayScale
                 }
-            )
+            ) {
+                Text(
+                    text = day.dayNameUpper,
+                    style = if (isExpanded) MaterialTheme.typography.displayMedium else MaterialTheme.typography.displaySmall,
+                    color = when {
+                        day.isToday -> colors.accent
+                        day.isPast -> colors.textSecondary
+                        else -> colors.textPrimary
+                    }
+                )
+                if (day.isToday) {
+                    Surface(
+                        shape = CircleShape,
+                        color = colors.accent.copy(alpha = 0.14f)
+                    ) {
+                        Text(
+                            text = "Today",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.accent,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
 
             if (!isExpanded) {
                 Row(
@@ -228,7 +290,6 @@ private fun DayAccordionRow(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Thin 2dp accent progress line
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -246,7 +307,6 @@ private fun DayAccordionRow(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Open tasks
                 localOpen.forEach { item ->
                     val isDragging = draggingId == item.task.id
                     TaskRow(
@@ -254,6 +314,10 @@ private fun DayAccordionRow(
                         listColorHex = listColorMap[item.task.listId],
                         hapticsEnabled = hapticsEnabled,
                         reduceMotion = reduceMotion,
+                        selectionMode = selectionMode,
+                        isSelected = item.task.id in selectedTaskIds,
+                        onToggleSelect = { onToggleSelect(item.task.id) },
+                        onEnterSelection = { onEnterSelection(item.task.id) },
                         onToggleDone = { done ->
                             if (done) {
                                 recentlyTickedIds[item.task.id] = true
@@ -306,14 +370,24 @@ private fun DayAccordionRow(
                     )
                 }
 
-                // Inline "Add a new task…"
+                // Inline "Add a new task…" with visible round accent confirm button
+                fun submitInline() {
+                    val trimmed = inlineDraft.trim()
+                    if (trimmed.isNotEmpty()) {
+                        onAddTaskInline(trimmed)
+                        inlineDraft = ""
+                        inlineFocus.requestFocus()
+                    }
+                }
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(start = 40.dp, top = 8.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Box(modifier = Modifier.fillMaxWidth()) {
+                    Box(modifier = Modifier.weight(1f)) {
                         if (inlineDraft.isEmpty()) {
                             Text(
                                 text = "Add a new task…",
@@ -328,18 +402,36 @@ private fun DayAccordionRow(
                             textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.textPrimary),
                             cursorBrush = SolidColor(colors.accent),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(onDone = {
-                                if (inlineDraft.isNotBlank()) {
-                                    onAddTaskInline(inlineDraft.trim())
-                                    inlineDraft = ""
-                                }
-                            }),
-                            modifier = Modifier.fillMaxWidth()
+                            keyboardActions = KeyboardActions(onDone = { submitInline() }),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(inlineFocus)
                         )
+                    }
+
+                    AnimatedVisibility(
+                        visible = inlineDraft.isNotBlank(),
+                        enter = scaleIn() + fadeIn(),
+                        exit = scaleOut() + fadeOut()
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(colors.accent)
+                                .clickable { submitInline() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            TikkIcon(
+                                resId = AppIcons.Check,
+                                contentDescription = "Add task",
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 }
 
-                // Done group
                 if (displayDone.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
@@ -354,6 +446,10 @@ private fun DayAccordionRow(
                             listColorHex = listColorMap[item.task.listId],
                             hapticsEnabled = hapticsEnabled,
                             reduceMotion = reduceMotion,
+                            selectionMode = selectionMode,
+                            isSelected = item.task.id in selectedTaskIds,
+                            onToggleSelect = { onToggleSelect(item.task.id) },
+                            onEnterSelection = { onEnterSelection(item.task.id) },
                             onToggleDone = { done -> onToggleTaskDone(item.task.id, done) },
                             onDelete = { onDeleteTask(item) },
                             onClick = { onOpenTaskDetail(item.task.id) }
@@ -389,4 +485,3 @@ private fun TinyProgressRing(
         }
     }
 }
-

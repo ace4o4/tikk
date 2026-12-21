@@ -354,24 +354,24 @@ fun DrawScope.drawBloop(
                 )
             }
 
-            // 2. Back foot
+    // 2. Back foot (peeking out clearly at bottom)
             drawFoot(
-                cx = cx - bodyW * 0.23f,
-                cy = topY + H * 0.93f,
-                width = H * 0.22f,
-                height = H * 0.13f,
-                angleDeg = pose.leftFootAngle,
+                cx = cx - bodyW * 0.24f,
+                cy = topY + H * 0.97f,
+                width = H * 0.24f,
+                height = H * 0.15f,
+                angleDeg = pose.leftFootAngle - pose.bodyTilt * 0.35f,
                 highlight = limbHighlight,
                 shadow = limbShadow
             )
 
-            // 3. Back arm
+            // 3. Back arm (stubby rounded nub with secondary lag)
             drawArm(
-                shoulderX = cx - bodyW * 0.44f,
-                shoulderY = topY + H * 0.55f,
-                length = H * 0.28f,
-                thickness = H * 0.14f,
-                angleDeg = pose.leftArmAngle,
+                shoulderX = cx - bodyW * 0.45f,
+                shoulderY = topY + H * 0.56f,
+                length = H * 0.30f,
+                thickness = H * 0.16f,
+                angleDeg = pose.leftArmAngle - pose.bodyTilt * 0.4f,
                 isLeft = true,
                 highlight = limbHighlight,
                 mid = limbMid,
@@ -460,8 +460,8 @@ fun DrawScope.drawBloop(
             }
 
             // 5. Blush
-            val eyeSpacing = bodyW * 0.34f
-            val eyeCenterY = topY + H * 0.40f
+            val eyeSpacing = bodyW * 0.29f
+            val eyeCenterY = topY + H * 0.45f
             val lookOffsetX = pose.eyeLookX * bodyW * 0.03f
             val lookOffsetY = pose.eyeLookY * H * 0.025f
             val leftEyeX = cx - eyeSpacing * 0.5f + lookOffsetX
@@ -470,21 +470,21 @@ fun DrawScope.drawBloop(
 
             val blushW = H * 0.14f
             val blushH = H * 0.08f
-            val blushColor = BloopColors.blush.copy(alpha = 0.5f * pose.blushAlpha)
+            val blushColor = BloopColors.blush.copy(alpha = 0.55f * pose.blushAlpha)
             drawOval(
                 color = blushColor,
-                topLeft = Offset(leftEyeX - eyeSpacing * 0.42f - blushW * 0.5f, eyeY + H * 0.07f),
+                topLeft = Offset(leftEyeX - eyeSpacing * 0.48f - blushW * 0.5f, eyeY + H * 0.08f),
                 size = Size(blushW, blushH)
             )
             drawOval(
                 color = blushColor,
-                topLeft = Offset(rightEyeX + eyeSpacing * 0.42f - blushW * 0.5f, eyeY + H * 0.07f),
+                topLeft = Offset(rightEyeX + eyeSpacing * 0.48f - blushW * 0.5f, eyeY + H * 0.08f),
                 size = Size(blushW, blushH)
             )
 
-            // 6. Eyes
-            val eyeW = H * 0.10f
-            val eyeH = H * 0.14f
+            // 6. Eyes (bigger: 0.12H x 0.16H, lower & closer together)
+            val eyeW = H * 0.12f
+            val eyeH = H * 0.16f
             drawEye(leftEyeX, eyeY, eyeW, eyeH, pose.eyeOpen, pose.eyeShape, auxPath)
             drawEye(rightEyeX, eyeY, eyeW, eyeH, pose.eyeOpen, pose.eyeShape, auxPath)
 
@@ -508,24 +508,24 @@ fun DrawScope.drawBloop(
 
             // 8. Front foot
             drawFoot(
-                cx = cx + bodyW * 0.23f,
-                cy = topY + H * 0.93f,
-                width = H * 0.22f,
-                height = H * 0.13f,
-                angleDeg = pose.rightFootAngle,
+                cx = cx + bodyW * 0.24f,
+                cy = topY + H * 0.97f,
+                width = H * 0.24f,
+                height = H * 0.15f,
+                angleDeg = pose.rightFootAngle - pose.bodyTilt * 0.35f,
                 highlight = limbHighlight,
                 shadow = limbShadow
             )
 
-            // 9. Front arm
-            val rightShoulderX = cx + bodyW * 0.44f
-            val rightShoulderY = topY + H * 0.55f
+            // 9. Front arm (visible stubby arm with secondary lag)
+            val rightShoulderX = cx + bodyW * 0.45f
+            val rightShoulderY = topY + H * 0.56f
             drawArm(
                 shoulderX = rightShoulderX,
                 shoulderY = rightShoulderY,
-                length = H * 0.28f,
-                thickness = H * 0.14f,
-                angleDeg = pose.rightArmAngle,
+                length = H * 0.30f,
+                thickness = H * 0.16f,
+                angleDeg = pose.rightArmAngle - pose.bodyTilt * 0.4f,
                 isLeft = false,
                 highlight = limbHighlight,
                 mid = limbMid,
@@ -564,12 +564,18 @@ private fun buildBloopBodyPath(
         val theta = (i.toFloat() / count) * 2f * PI.toFloat() - PI.toFloat() / 2f
         val sinT = sin(theta)
         val cosT = cos(theta)
+        // Custom non-egg bean blob: slightly flattened top, cheek bulges at sides, widest ~60% height, soft rounded bottom
+        val cheekBulge = if (sinT in -0.05f..0.48f) 1.08f else 1.0f
         val widthFactor = when {
-            sinT < 0f -> 0.90f + 0.10f * (1f + sinT)
-            sinT < 0.55f -> 1.04f
-            else -> 0.92f
+            sinT < -0.45f -> 0.84f + 0.12f * (1f + sinT)
+            sinT < 0.55f -> 1.02f * cheekBulge
+            else -> 0.90f
         }
-        val heightFactor = if (sinT > 0.65f) 0.94f else 1.0f
+        val heightFactor = when {
+            sinT < -0.70f -> 0.93f // slightly flattened top
+            sinT > 0.70f -> 0.95f  // soft rounded bottom
+            else -> 1.0f
+        }
         val wOff = if (enableWobble) amp * sin(wobblePhase * 1.4f + i * 1.1f) else 0f
         ptsX[i] = cx + cosT * rx * widthFactor + cosT * wOff
         ptsY[i] = cy + sinT * ry * heightFactor + sinT * wOff

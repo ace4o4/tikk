@@ -2,154 +2,321 @@ package com.tikk.app.util
 
 import android.content.Context
 import android.net.Uri
-import com.tikk.app.data.entities.DailyStat
-import com.tikk.app.data.entities.Subtask
-import com.tikk.app.data.entities.Task
-import com.tikk.app.data.entities.TaskList
+import android.os.Build
+import android.provider.DocumentsContract
+import com.tikk.app.data.preferences.UserPreferences
 import com.tikk.app.data.repository.TikkRepository
-import org.json.JSONArray
-import org.json.JSONObject
+import com.tikk.app.widget.TikkWidgetUpdater
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+data class BackupFolderEntry(
+    val uri: Uri,
+    val fileName: String,
+    val lastModified: Long,
+    val sizeBytes: Long
+)
+
+data class RestoreOutcome(
+    val taskCount: Int,
+    val planCount: Int,
+    val streakCurrent: Int,
+    val streakPaused: Boolean
+)
 
 object BackupManager {
 
-    suspend fun exportToUri(context: Context, uri: Uri, repository: TikkRepository): Result<Int> {
-        return runCatching {
-            val lists = repository.getAllLists()
-            val tasksWithSubtasks = repository.getAllTasksWithSubtasks()
-            val stats = repository.getAllDailyStats()
+    private val FILE_NAME_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd_HHmm")
 
-            val root = JSONObject().apply {
-                put("version", 1)
-                put("exportedAt", System.currentTimeMillis())
+    fun buildBackupFileName(now: LocalDateTime = LocalDateTime.now()): String =
+        "Tikk_Backup_${now.format(FILE_NAME_FMT)}.tikk"
 
-                put("lists", JSONArray().apply {
-                    lists.forEach { list ->
-                        put(JSONObject().apply {
-                            put("id", list.id)
-                            put("name", list.name)
-                            put("emoji", list.emoji)
-                            put("colorHex", list.colorHex)
-                            put("sortOrder", list.sortOrder)
-                            put("createdAt", list.createdAt)
-                        })
-                    }
-                })
+    suspend fun buildPayloadAndStreak(
+        repository: TikkRepository,
+        preferences: UserPreferences
+    ): Pair<BackupPayload, BackupStreakInfo> = withContext(Dispatchers.IO) {
+        val settings = preferences.settings.first()
+        val lists = repository.getAllLists()
+        val tasksWithSubtasks = repository.getAllTasksWithSubtasks()
+        val tasks = tasksWithSubtasks.map { it.task }
+        val subtasks = tasksWithSubtasks.flatMap { it.subtasks }
+        val plansWithMs = repository.getAllPlansWithMilestones()
+        val plans = plansWithMs.map { it.plan }
+        val milestones = plansWithMs.flatMap { it.milestones }
+        val stats = repository.getAllDailyStats()
 
-                put("tasks", JSONArray().apply {
-                    tasksWithSubtasks.forEach { item ->
-                        val t = item.task
-                        put(JSONObject().apply {
-                            put("id", t.id)
-                            put("listId", t.listId)
-                            put("title", t.title)
-                            put("notes", t.notes ?: JSONObject.NULL)
-                            put("isDone", t.isDone)
-                            put("completedAt", t.completedAt ?: JSONObject.NULL)
-                            put("dueDate", t.dueDate?.toEpochDay() ?: JSONObject.NULL)
-                            put("reminderAt", t.reminderAt ?: JSONObject.NULL)
-                            put("priority", t.priority)
-                            put("sortOrder", t.sortOrder)
-                            put("createdAt", t.createdAt)
-                        })
-                    }
-                })
+        val streak = TikkBackupEngine.recomputeStreakFromHistory(
+            stats = stats,
+            only100Percent = settings.streakOnly100Percent
+        )
 
-                put("subtasks", JSONArray().apply {
-                    tasksWithSubtasks.flatMap { it.subtasks }.forEach { s ->
-                        put(JSONObject().apply {
-                            put("id", s.id)
-                            put("taskId", s.taskId)
-                            put("title", s.title)
-                            put("isDone", s.isDone)
-                            put("sortOrder", s.sortOrder)
-                        })
-                    }
-                })
+        val payload = BackupPayload(
+            lists = lists,
+            tasks = tasks,
+            subtasks = subtasks,
+            plans = plans,
+            milestones = milestones,
+            dailyStats = stats,
+            settings = BackupSettingsPayload(
+                userName = settings.userName,
+                timeZoneId = settings.timeZoneId,
+                themeMode = settings.themeMode,
+                streakOnly100Percent = settings.streakOnly100Percent,
+                hapticsEnabled = settings.hapticsEnabled,
+                confettiEnabled = settings.confettiEnabled,
+                soundsEnabled = settings.soundsEnabled,
+                reduceMotion = settings.reduceMotion
+            )
+        )
+        payload to streak
+    }
 
-                put("dailyStats", JSONArray().apply {
-                    stats.forEach { st ->
-                        put(JSONObject().apply {
-                            put("date", st.date.toEpochDay())
-                            put("total", st.total)
-                            put("done", st.done)
-                        })
-                    }
-                })
-            }
+    suspend fun createBackupBytes(
+        context: Context,
+        repository: TikkRepository,
+        preferences: UserPreferences,
+        password: String? = null
+    ): Pair<ByteArray, BackupManifest> = withContext(Dispatchers.IO) {
+        val (payload, streak) = buildPayloadAndStreak(repository, preferences)
+        val pkgInfo = runCatching { context.packageManager.getPackageInfo(context.packageName, 0) }.getOrNull()
+        val versionName = pkgInfo?.versionName ?: "1.0.0"
+        val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            pkgInfo?.longVersionCode?.toInt() ?: 1
+        } else {
+            @Suppress("DEPRECATION")
+            pkgInfo?.versionCode ?: 1
+        }
+        TikkBackupEngine.createBackupZip(
+            payload = payload,
+            streak = streak,
+            appVersionName = versionName,
+            appVersionCode = versionCode,
+            deviceModel = "${Build.MANUFACTURER} ${Build.MODEL}",
+            password = password
+        )
+    }
 
+    suspend fun exportToUri(
+        context: Context,
+        uri: Uri,
+        repository: TikkRepository,
+        preferences: UserPreferences,
+        password: String? = null
+    ): Result<BackupManifest> = withContext(Dispatchers.IO) {
+        runCatching {
+            val (bytes, manifest) = createBackupBytes(context, repository, preferences, password)
             context.contentResolver.openOutputStream(uri)?.use { out ->
-                out.write(root.toString(2).toByteArray(Charsets.UTF_8))
+                out.write(bytes)
             } ?: error("Unable to open output stream")
-
-            tasksWithSubtasks.size
+            preferences.recordBackupSuccess(
+                atMillis = manifest.createdAt,
+                taskCount = manifest.counts.tasks,
+                streak = manifest.streak.current,
+                sizeBytes = bytes.size.toLong()
+            )
+            manifest
+        }.onFailure { err ->
+            preferences.recordBackupError(err.localizedMessage ?: "Backup failed")
         }
     }
 
-    suspend fun importFromUri(context: Context, uri: Uri, repository: TikkRepository): Result<Int> {
-        return runCatching {
-            val jsonText = context.contentResolver.openInputStream(uri)?.use { input ->
-                input.bufferedReader(Charsets.UTF_8).readText()
-            } ?: error("Unable to read backup file")
-
-            val root = JSONObject(jsonText)
-            val listsArray = root.getJSONArray("lists")
-            val tasksArray = root.getJSONArray("tasks")
-            val subtasksArray = root.optJSONArray("subtasks") ?: JSONArray()
-            val statsArray = root.optJSONArray("dailyStats") ?: JSONArray()
-
-            val lists = (0 until listsArray.length()).map { i ->
-                val obj = listsArray.getJSONObject(i)
-                TaskList(
-                    id = obj.getLong("id"),
-                    name = obj.getString("name"),
-                    emoji = obj.optString("emoji", "📝"),
-                    colorHex = obj.optString("colorHex", "#A55EFF"),
-                    sortOrder = obj.optInt("sortOrder", i),
-                    createdAt = obj.optLong("createdAt", System.currentTimeMillis())
-                )
-            }
-
-            val tasks = (0 until tasksArray.length()).map { i ->
-                val obj = tasksArray.getJSONObject(i)
-                Task(
-                    id = obj.getLong("id"),
-                    listId = obj.getLong("listId"),
-                    title = obj.getString("title"),
-                    notes = if (obj.isNull("notes")) null else obj.getString("notes"),
-                    isDone = obj.getBoolean("isDone"),
-                    completedAt = if (obj.isNull("completedAt")) null else obj.getLong("completedAt"),
-                    dueDate = if (obj.isNull("dueDate")) null else LocalDate.ofEpochDay(obj.getLong("dueDate")),
-                    reminderAt = if (obj.isNull("reminderAt")) null else obj.getLong("reminderAt"),
-                    priority = obj.optInt("priority", 0),
-                    sortOrder = obj.optInt("sortOrder", i),
-                    createdAt = obj.optLong("createdAt", System.currentTimeMillis())
-                )
-            }
-
-            val subtasks = (0 until subtasksArray.length()).map { i ->
-                val obj = subtasksArray.getJSONObject(i)
-                Subtask(
-                    id = obj.getLong("id"),
-                    taskId = obj.getLong("taskId"),
-                    title = obj.getString("title"),
-                    isDone = obj.getBoolean("isDone"),
-                    sortOrder = obj.optInt("sortOrder", i)
-                )
-            }
-
-            val stats = (0 until statsArray.length()).map { i ->
-                val obj = statsArray.getJSONObject(i)
-                DailyStat(
-                    date = LocalDate.ofEpochDay(obj.getLong("date")),
-                    total = obj.getInt("total"),
-                    done = obj.getInt("done")
-                )
-            }
-
-            repository.replaceAllData(lists, tasks, subtasks, stats)
+    suspend fun exportTasksCsvToUri(
+        context: Context,
+        uri: Uri,
+        repository: TikkRepository
+    ): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            val tasks = repository.getAllTasksWithSubtasks().map { it.task }
+            val csv = TikkBackupEngine.exportTasksCsv(tasks)
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(csv.toByteArray(Charsets.UTF_8))
+            } ?: error("Unable to open output stream")
             tasks.size
         }
     }
-}
 
+    suspend fun writeToSafFolder(
+        context: Context,
+        treeUri: Uri,
+        fileName: String,
+        bytes: ByteArray
+    ): Result<Uri> = withContext(Dispatchers.IO) {
+        runCatching {
+            val docId = DocumentsContract.getTreeDocumentId(treeUri)
+            val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+            val createdUri = DocumentsContract.createDocument(
+                context.contentResolver,
+                parentDocUri,
+                "application/octet-stream",
+                fileName
+            ) ?: error("Could not create backup file in selected folder")
+            context.contentResolver.openOutputStream(createdUri)?.use { out ->
+                out.write(bytes)
+            } ?: error("Could not write backup file")
+            createdUri
+        }
+    }
+
+    suspend fun listSafBackups(context: Context, treeUri: Uri): List<BackupFolderEntry> =
+        withContext(Dispatchers.IO) {
+            val result = mutableListOf<BackupFolderEntry>()
+            val docId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull() ?: return@withContext emptyList()
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
+            val projection = arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+                DocumentsContract.Document.COLUMN_SIZE
+            )
+            runCatching {
+                context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                    val idCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                    val nameCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                    val modCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+                    val sizeCol = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_SIZE)
+                    while (cursor.moveToNext()) {
+                        val name = cursor.getString(nameCol) ?: continue
+                        if (!name.endsWith(".tikk", ignoreCase = true)) continue
+                        val childId = cursor.getString(idCol)
+                        val uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId)
+                        result.add(
+                            BackupFolderEntry(
+                                uri = uri,
+                                fileName = name,
+                                lastModified = cursor.getLong(modCol),
+                                sizeBytes = cursor.getLong(sizeCol)
+                            )
+                        )
+                    }
+                }
+            }
+            result.sortedByDescending { it.lastModified }
+        }
+
+    suspend fun pruneSafBackups(context: Context, treeUri: Uri) = withContext(Dispatchers.IO) {
+        val entries = listSafBackups(context, treeUri)
+        if (entries.size <= 11) return@withContext
+        val dailyKeep = entries.take(7).map { it.uri }.toSet()
+        // Also keep up to 4 weekly snapshots (one per ISO week from older entries)
+        val weeklyKeep = entries.drop(7)
+            .distinctBy { entry ->
+                val d = Instant.ofEpochMilli(entry.lastModified).atZone(ZoneId.systemDefault()).toLocalDate()
+                "${d.year}-W${d.get(java.time.temporal.WeekFields.ISO.weekOfWeekBasedYear())}"
+            }
+            .take(4)
+            .map { it.uri }
+            .toSet()
+
+        val keep = dailyKeep + weeklyKeep
+        entries.filter { it.uri !in keep }.forEach { old ->
+            runCatching { DocumentsContract.deleteDocument(context.contentResolver, old.uri) }
+        }
+    }
+
+    suspend fun readBytesFromUri(context: Context, uri: Uri): ByteArray = withContext(Dispatchers.IO) {
+        context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            ?: error("Unable to open backup file")
+    }
+
+    /**
+     * Atomic restore: takes a pre-restore safety backup, applies Room transaction, restores DataStore,
+     * applies optional restore-gap streak protection, reschedules reminders, refreshes widget.
+     */
+    suspend fun executeRestore(
+        context: Context,
+        preview: BackupPreview,
+        mergeMode: Boolean,
+        repository: TikkRepository,
+        preferences: UserPreferences
+    ): Result<RestoreOutcome> = withContext(Dispatchers.IO) {
+        runCatching {
+            // 1. Pre-restore safety backup in app-internal backups/ folder
+            val preRestoreDir = File(context.filesDir, "backups").apply { mkdirs() }
+            val preRestoreFile = File(preRestoreDir, "pre_restore_${System.currentTimeMillis()}.tikk")
+            runCatching {
+                val (safetyBytes, _) = createBackupBytes(context, repository, preferences, null)
+                preRestoreFile.writeBytes(safetyBytes)
+            }
+
+            val currentSettings = preferences.settings.first()
+            val payload = preview.payload
+            var statsToRestore = payload.dailyStats
+            var streakPaused = false
+
+            if (!mergeMode && currentSettings.backup.restoreGapProtection) {
+                val (adjusted, paused) = TikkBackupEngine.applyRestoreGapProtection(
+                    stats = payload.dailyStats,
+                    lastCompletedDayStr = preview.manifest.streak.lastCompletedDay
+                )
+                statsToRestore = adjusted
+                streakPaused = paused
+            }
+
+            // 2. Atomic Room transaction
+            if (mergeMode) {
+                repository.mergeAllData(
+                    incomingLists = payload.lists,
+                    incomingTasks = payload.tasks,
+                    incomingSubtasks = payload.subtasks,
+                    incomingStats = statsToRestore,
+                    incomingPlans = payload.plans,
+                    incomingMilestones = payload.milestones
+                )
+            } else {
+                repository.replaceAllData(
+                    lists = payload.lists,
+                    tasks = payload.tasks,
+                    subtasks = payload.subtasks,
+                    stats = statsToRestore,
+                    plans = payload.plans,
+                    milestones = payload.milestones
+                )
+            }
+
+            // 3. Restore DataStore settings (if Replace mode)
+            if (!mergeMode) {
+                val s = payload.settings
+                preferences.applyRestoredSettings(
+                    userName = s.userName,
+                    timeZoneId = s.timeZoneId,
+                    themeMode = s.themeMode,
+                    streakOnly100 = s.streakOnly100Percent,
+                    hapticsEnabled = s.hapticsEnabled,
+                    confettiEnabled = s.confettiEnabled,
+                    soundsEnabled = s.soundsEnabled,
+                    reduceMotion = s.reduceMotion
+                )
+            }
+
+            // 4. Recompute streak from restored history
+            val allStats = repository.getAllDailyStats()
+            val recomputedStreak = TikkBackupEngine.recomputeStreakFromHistory(
+                stats = allStats,
+                only100Percent = payload.settings.streakOnly100Percent
+            )
+
+            // 5. Reschedule all pending reminders
+            val now = System.currentTimeMillis()
+            repository.getPendingReminders(now).forEach { task ->
+                task.reminderAt?.let { ReminderScheduler.schedule(context, task.id, task.title, it) }
+            }
+
+            // 6. Refresh widget
+            TikkWidgetUpdater.requestUpdate(context)
+
+            RestoreOutcome(
+                taskCount = payload.tasks.size,
+                planCount = payload.plans.size,
+                streakCurrent = recomputedStreak.current,
+                streakPaused = streakPaused
+            )
+        }
+    }
+}
