@@ -370,67 +370,20 @@ private fun DayAccordionRow(
                     )
                 }
 
-                // Inline "Add a new task…" with visible round accent confirm button
-                fun submitInline() {
-                    val trimmed = inlineDraft.trim()
-                    if (trimmed.isNotEmpty()) {
+                // Inline "Add a new task…" using shared InputWithConfirm
+                InputWithConfirm(
+                    value = inlineDraft,
+                    onValueChange = { inlineDraft = it },
+                    placeholder = "Add a new task…",
+                    focusRequester = inlineFocus,
+                    buttonSize = 30.dp,
+                    onConfirm = { trimmed ->
                         onAddTaskInline(trimmed)
                         inlineDraft = ""
                         inlineFocus.requestFocus()
-                    }
-                }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 40.dp, top = 8.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Box(modifier = Modifier.weight(1f)) {
-                        if (inlineDraft.isEmpty()) {
-                            Text(
-                                text = "Add a new task…",
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = colors.textSecondary.copy(alpha = 0.7f)
-                            )
-                        }
-                        BasicTextField(
-                            value = inlineDraft,
-                            onValueChange = { inlineDraft = it },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.textPrimary),
-                            cursorBrush = SolidColor(colors.accent),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(onDone = { submitInline() }),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .focusRequester(inlineFocus)
-                        )
-                    }
-
-                    AnimatedVisibility(
-                        visible = inlineDraft.isNotBlank(),
-                        enter = scaleIn() + fadeIn(),
-                        exit = scaleOut() + fadeOut()
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(30.dp)
-                                .clip(CircleShape)
-                                .background(colors.accent)
-                                .clickable { submitInline() },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            TikkIcon(
-                                resId = AppIcons.Check,
-                                contentDescription = "Add task",
-                                tint = Color.White,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                }
+                    },
+                    modifier = Modifier.padding(start = 40.dp, top = 8.dp, bottom = 6.dp)
+                )
 
                 if (displayDone.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(6.dp))

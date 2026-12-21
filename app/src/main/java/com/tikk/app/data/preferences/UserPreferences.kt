@@ -36,7 +36,10 @@ data class NotificationSettings(
     val morningPlanEnabled: Boolean = false,
     val missedTasksEnabled: Boolean = true,
     val planDeadlinesEnabled: Boolean = true,
-    val ongoingProgressEnabled: Boolean = false
+    val ongoingProgressEnabled: Boolean = false,
+    val endOfDayAlertEnabled: Boolean = true,
+    val endOfDayHour: Int = 21,
+    val endOfDayMinute: Int = 0
 )
 
 data class BackupSettings(
@@ -56,6 +59,7 @@ data class AppSettings(
     val userName: String = "",
     val timeZoneId: String = ZoneId.systemDefault().id,
     val themeMode: ThemeMode = ThemeMode.LIGHT,
+    val weekStartsSunday: Boolean = false,
     val streakOnly100Percent: Boolean = false,
     val hapticsEnabled: Boolean = true,
     val confettiEnabled: Boolean = true,
@@ -63,6 +67,9 @@ data class AppSettings(
     val reduceMotion: Boolean = false,
     val hasCompletedOnboarding: Boolean = false,
     val celebratedKeys: Set<String> = emptySet(),
+    val celebratedWeeks: Set<String> = emptySet(),
+    val autoCheckUpdates: Boolean = false,
+    val lastUpdatedVersion: String? = null,
     val notifications: NotificationSettings = NotificationSettings(),
     val resume: ResumeSnapshot = ResumeSnapshot(),
     val backup: BackupSettings = BackupSettings()
@@ -74,6 +81,7 @@ class UserPreferences(private val context: Context) {
         val USER_NAME = stringPreferencesKey("user_name")
         val TIME_ZONE = stringPreferencesKey("time_zone")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val WEEK_STARTS_SUNDAY = booleanPreferencesKey("week_starts_sunday")
         val STREAK_100_ONLY = booleanPreferencesKey("streak_100_only")
         val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
         val CONFETTI_ENABLED = booleanPreferencesKey("confetti_enabled")
@@ -81,6 +89,9 @@ class UserPreferences(private val context: Context) {
         val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
         val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
         val CELEBRATED_KEYS = stringSetPreferencesKey("celebrated_keys")
+        val CELEBRATED_WEEKS = stringSetPreferencesKey("celebrated_weeks")
+        val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
+        val LAST_UPDATED_VERSION = stringPreferencesKey("last_updated_version")
 
         val NOTIF_REMINDERS = booleanPreferencesKey("notif_reminders")
         val NOTIF_EVENING = booleanPreferencesKey("notif_evening")
@@ -89,6 +100,9 @@ class UserPreferences(private val context: Context) {
         val NOTIF_MISSED = booleanPreferencesKey("notif_missed")
         val NOTIF_PLANS = booleanPreferencesKey("notif_plans")
         val NOTIF_ONGOING = booleanPreferencesKey("notif_ongoing")
+        val NOTIF_EOD_ENABLED = booleanPreferencesKey("notif_eod_enabled")
+        val NOTIF_EOD_HOUR = intPreferencesKey("notif_eod_hour")
+        val NOTIF_EOD_MINUTE = intPreferencesKey("notif_eod_minute")
 
         val RESUME_ROUTE = stringPreferencesKey("resume_route")
         val RESUME_WEEK = longPreferencesKey("resume_week")
@@ -118,6 +132,7 @@ class UserPreferences(private val context: Context) {
             userName = prefs[Keys.USER_NAME] ?: "",
             timeZoneId = prefs[Keys.TIME_ZONE] ?: ZoneId.systemDefault().id,
             themeMode = themeMode,
+            weekStartsSunday = prefs[Keys.WEEK_STARTS_SUNDAY] ?: false,
             streakOnly100Percent = prefs[Keys.STREAK_100_ONLY] ?: false,
             hapticsEnabled = prefs[Keys.HAPTICS_ENABLED] ?: true,
             confettiEnabled = prefs[Keys.CONFETTI_ENABLED] ?: true,
@@ -125,6 +140,9 @@ class UserPreferences(private val context: Context) {
             reduceMotion = prefs[Keys.REDUCE_MOTION] ?: false,
             hasCompletedOnboarding = prefs[Keys.ONBOARDING_DONE] ?: false,
             celebratedKeys = prefs[Keys.CELEBRATED_KEYS] ?: emptySet(),
+            celebratedWeeks = prefs[Keys.CELEBRATED_WEEKS] ?: emptySet(),
+            autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: false,
+            lastUpdatedVersion = prefs[Keys.LAST_UPDATED_VERSION],
             notifications = NotificationSettings(
                 remindersEnabled = prefs[Keys.NOTIF_REMINDERS] ?: true,
                 eveningNudgeEnabled = prefs[Keys.NOTIF_EVENING] ?: true,
@@ -132,7 +150,10 @@ class UserPreferences(private val context: Context) {
                 morningPlanEnabled = prefs[Keys.NOTIF_MORNING] ?: false,
                 missedTasksEnabled = prefs[Keys.NOTIF_MISSED] ?: true,
                 planDeadlinesEnabled = prefs[Keys.NOTIF_PLANS] ?: true,
-                ongoingProgressEnabled = prefs[Keys.NOTIF_ONGOING] ?: false
+                ongoingProgressEnabled = prefs[Keys.NOTIF_ONGOING] ?: false,
+                endOfDayAlertEnabled = prefs[Keys.NOTIF_EOD_ENABLED] ?: true,
+                endOfDayHour = prefs[Keys.NOTIF_EOD_HOUR] ?: 21,
+                endOfDayMinute = prefs[Keys.NOTIF_EOD_MINUTE] ?: 0
             ),
             resume = ResumeSnapshot(
                 route = prefs[Keys.RESUME_ROUTE] ?: "home",
@@ -165,6 +186,32 @@ class UserPreferences(private val context: Context) {
 
     suspend fun setThemeMode(mode: ThemeMode) {
         context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    }
+
+    suspend fun setWeekStartsSunday(startsSunday: Boolean) {
+        context.dataStore.edit { it[Keys.WEEK_STARTS_SUNDAY] = startsSunday }
+    }
+
+    suspend fun setEndOfDayAlertEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.NOTIF_EOD_ENABLED] = enabled }
+    }
+
+    suspend fun setEndOfDayTime(hour: Int, minute: Int) {
+        context.dataStore.edit {
+            it[Keys.NOTIF_EOD_HOUR] = hour.coerceIn(0, 23)
+            it[Keys.NOTIF_EOD_MINUTE] = minute.coerceIn(0, 59)
+        }
+    }
+
+    suspend fun setAutoCheckUpdates(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AUTO_CHECK_UPDATES] = enabled }
+    }
+
+    suspend fun setLastUpdatedVersion(version: String?) {
+        context.dataStore.edit {
+            if (version == null) it.remove(Keys.LAST_UPDATED_VERSION)
+            else it[Keys.LAST_UPDATED_VERSION] = version
+        }
     }
 
     suspend fun setStreakOnly100Percent(only100: Boolean) {
@@ -260,17 +307,23 @@ class UserPreferences(private val context: Context) {
         hapticsEnabled: Boolean,
         confettiEnabled: Boolean,
         soundsEnabled: Boolean,
-        reduceMotion: Boolean
+        reduceMotion: Boolean,
+        weekStartsSunday: Boolean = false,
+        celebratedKeys: Set<String> = emptySet(),
+        celebratedWeeks: Set<String> = emptySet()
     ) {
         context.dataStore.edit {
             it[Keys.USER_NAME] = userName
             it[Keys.TIME_ZONE] = timeZoneId
             it[Keys.THEME_MODE] = themeMode.name
+            it[Keys.WEEK_STARTS_SUNDAY] = weekStartsSunday
             it[Keys.STREAK_100_ONLY] = streakOnly100
             it[Keys.HAPTICS_ENABLED] = hapticsEnabled
             it[Keys.CONFETTI_ENABLED] = confettiEnabled
             it[Keys.SOUNDS_ENABLED] = soundsEnabled
             it[Keys.REDUCE_MOTION] = reduceMotion
+            if (celebratedKeys.isNotEmpty()) it[Keys.CELEBRATED_KEYS] = celebratedKeys
+            if (celebratedWeeks.isNotEmpty()) it[Keys.CELEBRATED_WEEKS] = celebratedWeeks
             it[Keys.ONBOARDING_DONE] = true
         }
     }
@@ -296,6 +349,21 @@ class UserPreferences(private val context: Context) {
             val todaySuffix = ":$date"
             val pruned = current.filter { it.endsWith(todaySuffix) }.toSet() + key
             prefs[Keys.CELEBRATED_KEYS] = pruned
+        }
+    }
+
+    suspend fun markDayCelebrated(date: LocalDate = LocalDate.now()) {
+        val key = "day:$date"
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.CELEBRATED_KEYS] ?: emptySet()
+            prefs[Keys.CELEBRATED_KEYS] = current + key
+        }
+    }
+
+    suspend fun markWeekCelebrated(weekKey: String) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.CELEBRATED_WEEKS] ?: emptySet()
+            prefs[Keys.CELEBRATED_WEEKS] = current + weekKey
         }
     }
 }

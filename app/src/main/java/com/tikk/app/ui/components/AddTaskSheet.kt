@@ -217,72 +217,25 @@ fun AddTaskSheet(
                     .padding(top = 8.dp, bottom = 24.dp)
                     .imePadding()
             ) {
-                // Big 22sp title field + visible confirm check button
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(end = 64.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Box(modifier = Modifier.weight(1f)) {
-                        if (title.isEmpty()) {
-                            Text(
-                                text = "Add a new task…",
-                                style = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp),
-                                color = colors.textSecondary
-                            )
-                        }
-                        BasicTextField(
-                            value = title,
-                            onValueChange = {
-                                title = it
-                                onTitleDraftChange(it)
-                                val lookX = ((it.length.coerceAtMost(24) / 24f) * 2f - 1f)
-                                bloopController.setLookTarget(Offset(lookX, 0.7f))
-                            },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.titleLarge.copy(
-                                fontSize = 22.sp,
-                                color = colors.textPrimary
-                            ),
-                            cursorBrush = SolidColor(colors.accent),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(onDone = {
-                                submit(keepOpen = true)
-                                focusRequester.requestFocus()
-                            }),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .focusRequester(focusRequester)
-                        )
-                    }
-
-                    AnimatedVisibility(
-                        visible = title.isNotBlank(),
-                        enter = scaleIn() + fadeIn(),
-                        exit = scaleOut() + fadeOut()
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(colors.accent)
-                                .clickable {
-                                    submit(keepOpen = true)
-                                    focusRequester.requestFocus()
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            TikkIcon(
-                                resId = AppIcons.Check,
-                                contentDescription = "Add task",
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-                }
+                // Big 22sp title field + shared InputWithConfirm
+                InputWithConfirm(
+                    value = title,
+                    onValueChange = {
+                        title = it
+                        onTitleDraftChange(it)
+                        val lookX = ((it.length.coerceAtMost(24) / 24f) * 2f - 1f)
+                        bloopController.setLookTarget(Offset(lookX, 0.7f))
+                    },
+                    placeholder = "Add a new task…",
+                    textStyle = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp),
+                    focusRequester = focusRequester,
+                    buttonSize = 34.dp,
+                    onConfirm = {
+                        submit(keepOpen = true)
+                        focusRequester.requestFocus()
+                    },
+                    modifier = Modifier.padding(end = 64.dp)
+                )
 
                 if (showSubtasks) {
                     Spacer(modifier = Modifier.height(12.dp))

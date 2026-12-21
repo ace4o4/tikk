@@ -68,11 +68,14 @@ data class BackupSettingsPayload(
     val userName: String = "",
     val timeZoneId: String = ZoneId.systemDefault().id,
     val themeMode: ThemeMode = ThemeMode.LIGHT,
+    val weekStartsSunday: Boolean = false,
     val streakOnly100Percent: Boolean = false,
     val hapticsEnabled: Boolean = true,
     val confettiEnabled: Boolean = true,
     val soundsEnabled: Boolean = false,
-    val reduceMotion: Boolean = false
+    val reduceMotion: Boolean = false,
+    val celebratedKeys: Set<String> = emptySet(),
+    val celebratedWeeks: Set<String> = emptySet()
 )
 
 data class BackupPayload(
@@ -463,10 +466,13 @@ object TikkBackupEngine {
             put("timeZoneId", p.settings.timeZoneId)
             put("themeMode", p.settings.themeMode.name)
             put("streakOnly100Percent", p.settings.streakOnly100Percent)
+            put("weekStartsSunday", p.settings.weekStartsSunday)
             put("hapticsEnabled", p.settings.hapticsEnabled)
             put("confettiEnabled", p.settings.confettiEnabled)
             put("soundsEnabled", p.settings.soundsEnabled)
             put("reduceMotion", p.settings.reduceMotion)
+            put("celebratedKeys", JSONArray(p.settings.celebratedKeys.toList()))
+            put("celebratedWeeks", JSONArray(p.settings.celebratedWeeks.toList()))
         })
     }
 
@@ -589,11 +595,18 @@ object TikkBackupEngine {
             userName = sObj?.optString("userName", "") ?: "",
             timeZoneId = sObj?.optString("timeZoneId", ZoneId.systemDefault().id) ?: ZoneId.systemDefault().id,
             themeMode = themeMode,
+            weekStartsSunday = sObj?.optBoolean("weekStartsSunday", false) ?: false,
             streakOnly100Percent = sObj?.optBoolean("streakOnly100Percent", false) ?: false,
             hapticsEnabled = sObj?.optBoolean("hapticsEnabled", true) ?: true,
             confettiEnabled = sObj?.optBoolean("confettiEnabled", true) ?: true,
             soundsEnabled = sObj?.optBoolean("soundsEnabled", false) ?: false,
-            reduceMotion = sObj?.optBoolean("reduceMotion", false) ?: false
+            reduceMotion = sObj?.optBoolean("reduceMotion", false) ?: false,
+            celebratedKeys = sObj?.optJSONArray("celebratedKeys")?.let { arr ->
+                (0 until arr.length()).mapNotNull { arr.optString(it, null) }.toSet()
+            } ?: emptySet(),
+            celebratedWeeks = sObj?.optJSONArray("celebratedWeeks")?.let { arr ->
+                (0 until arr.length()).mapNotNull { arr.optString(it, null) }.toSet()
+            } ?: emptySet()
         )
 
         return BackupPayload(lists, tasks, subtasks, plans, milestones, stats, settings)

@@ -49,8 +49,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.tikk.app.R
-import com.tikk.app.ui.icons.AppIcons
-import com.tikk.app.ui.icons.TikkIcon
+import com.tikk.app.ui.components.InputWithConfirm
 import com.tikk.app.ui.mascot.Bloop
 import com.tikk.app.ui.mascot.BloopMood
 import com.tikk.app.ui.mascot.BloopReaction
@@ -144,51 +143,23 @@ fun OnboardingScreen(
                                 textAlign = TextAlign.Center
                             )
                             Spacer(modifier = Modifier.height(14.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            androidx.compose.material3.Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = colors.surfaceFlat,
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                OutlinedTextField(
+                                InputWithConfirm(
                                     value = nameDraft,
                                     onValueChange = { nameDraft = it },
-                                    placeholder = { Text("Your name") },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                                    keyboardActions = KeyboardActions(onDone = {
-                                        val clean = nameDraft.trim()
-                                        if (clean.isNotEmpty()) {
-                                            confirmedName = clean
-                                            onSaveName(clean)
-                                            bloopController.react(BloopReaction.HappyPop)
-                                        }
-                                    }),
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(14.dp)
+                                    placeholder = "Your name",
+                                    onConfirm = { clean ->
+                                        confirmedName = clean
+                                        onSaveName(clean)
+                                        bloopController.react(BloopReaction.HappyPop)
+                                    },
+                                    buttonSize = 36.dp,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
                                 )
-                                AnimatedVisibility(
-                                    visible = nameDraft.isNotBlank(),
-                                    enter = scaleIn() + fadeIn(),
-                                    exit = scaleOut() + fadeOut()
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .clip(CircleShape)
-                                            .background(colors.accent)
-                                            .clickable {
-                                                val clean = nameDraft.trim()
-                                                if (clean.isNotEmpty()) {
-                                                    confirmedName = clean
-                                                    onSaveName(clean)
-                                                    bloopController.react(BloopReaction.HappyPop)
-                                                }
-                                            },
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        TikkIcon(AppIcons.Check, contentDescription = "Save name", tint = Color.White, modifier = Modifier.size(20.dp))
-                                    }
-                                }
                             }
                         }
                     }
