@@ -8,8 +8,11 @@ import androidx.lifecycle.viewModelScope
 import com.tikk.app.TikkApplication
 import com.tikk.app.data.preferences.AppSettings
 import com.tikk.app.ui.theme.ThemeMode
+import com.tikk.app.util.AppUpdateManager
 import com.tikk.app.util.CrashLogger
 import com.tikk.app.util.DailyNotificationWorker
+import com.tikk.app.util.UpdateCheckResult
+import com.tikk.app.util.UpdateReleaseInfo
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -19,7 +22,10 @@ import kotlinx.coroutines.launch
 
 data class SettingsUiState(
     val settings: AppSettings = AppSettings(),
-    val statusMessage: String? = null
+    val statusMessage: String? = null,
+    val isCheckingUpdate: Boolean = false,
+    val availableUpdate: UpdateReleaseInfo? = null,
+    val downloadProgress: Float? = null
 )
 
 class SettingsViewModel(application: Application) : AndroidViewModel(application) {
@@ -27,12 +33,24 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     private val preferences = app.container.userPreferences
     private val repository = app.container.repository
     private val statusMessage = MutableStateFlow<String?>(null)
+    private val isCheckingUpdate = MutableStateFlow(false)
+    private val availableUpdate = MutableStateFlow<UpdateReleaseInfo?>(null)
+    private val downloadProgress = MutableStateFlow<Float?>(null)
 
     val uiState: StateFlow<SettingsUiState> = combine(
         preferences.settings,
-        statusMessage
-    ) { settings, msg ->
-        SettingsUiState(settings = settings, statusMessage = msg)
+        statusMessage,
+        isCheckingUpdate,
+        availableUpdate,
+        downloadProgress
+    ) { settings, msg, checking, update, dlProg ->
+        SettingsUiState(
+            settings = settings,
+            statusMessage = msg,
+            isCheckingUpdate = checking,
+            availableUpdate = update,
+            downloadProgress = dlProg
+        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -104,6 +122,76 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             preferences.setPlanDeadlinesEnabled(enabled)
             DailyNotificationWorker.schedule(app)
         }
+    }
+
+    fun setWeekStartsSunday(startsSunday: Boolean) {
+        viewModelScope.launch { preferences.setWeekStartsSunday(startsSunday) }
+    }
+
+    fun setEndOfDayAlertEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setEndOfDayAlertEnabled(enabled)
+            DailyNotificationWorker.schedule(app)
+        }
+    }
+
+    fun setEndOfDayTime(hour: Int, minute: Int) {
+        viewModelScope.launch {
+            preferences.setEndOfDayTime(hour, minute)
+            DailyNotificationWorker.schedule(app)
+        }
+    }
+
+    fun setAutoCheckUpdates(enabled: Boolean) {
+        viewModelScope.launch { preferences.setAutoCheckUpdates(enabled) }
+    }
+
+    fun checkForUpdates() {
+        if (isCheckingUpdate.value) return
+        viewModelScope.launch {
+            isCheckingUpdate.value = true
+            when (val res = AppUpdateManager.checkForUpdates(app)) {
+                is UpdateCheckResult.UpToDate -> {
+                    statusMessage.value = "You're on the latest version (${res.currentVersion})"
+                }
+                is UpdateCheckResult.UpdateAvailable -> {
+                    availableUpdate.value = res.release
+                }
+                is UpdateCheckResult.Error -> {
+                    statusMessage.value = res.message
+                }
+            }
+            isCheckingUpdate.value = false
+        }
+    }
+
+    fun downloadAndInstallUpdate() {
+        val release = availableUpdate.value ?: return
+        if (downloadProgress.value != null) return
+        viewModelScope.launch {
+            downloadProgress.value = 0f
+            val res = AppUpdateManager.downloadAndVerifyApk(app, release) { p ->
+                downloadProgress.value = p
+            }
+            downloadProgress.value = null
+            res.fold(
+                onSuccess = { apkFile ->
+                    availableUpdate.value = null
+                    val launched = AppUpdateManager.launchInstaller(app, apkFile)
+                    if (!launched) {
+                        statusMessage.value = "Please allow \"Install unknown apps\" for Tikk, then tap Update again."
+                    }
+                },
+                onFailure = { err ->
+                    statusMessage.value = err.localizedMessage ?: "Update download failed."
+                }
+            )
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        availableUpdate.value = null
+        downloadProgress.value = null
     }
 
     fun exportCrashLog(uri: Uri) {

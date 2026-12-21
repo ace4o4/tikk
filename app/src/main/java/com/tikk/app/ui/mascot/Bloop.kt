@@ -84,6 +84,7 @@ fun Bloop(
     @DrawableRes speechIconRes: Int? = AppIcons.Sparkle,
     reduceMotionOverride: Boolean = false,
     progressPercentage: Int? = null,
+    showCrown: Boolean = false,
     onTap: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -169,8 +170,8 @@ fun Bloop(
     }
     val bodyPath = remember { Path() }
     val auxPath = remember { Path() }
-    val wobbleX = remember { FloatArray(10) }
-    val wobbleY = remember { FloatArray(10) }
+    val wobbleX = remember { FloatArray(12) }
+    val wobbleY = remember { FloatArray(12) }
 
     // Touch ripple state
     val rippleProgress = remember { Animatable(0f) }
@@ -273,7 +274,8 @@ fun Bloop(
                     bodyPath = bodyPath,
                     auxPath = auxPath,
                     wobbleX = wobbleX,
-                    wobbleY = wobbleY
+                    wobbleY = wobbleY,
+                    showCrown = showCrown
                 )
 
                 // Touch ripple rings across body
@@ -309,30 +311,32 @@ fun DrawScope.drawBloop(
     runtimeShader: android.graphics.RuntimeShader? = null,
     bodyPath: Path = Path(),
     auxPath: Path = Path(),
-    wobbleX: FloatArray = FloatArray(10),
-    wobbleY: FloatArray = FloatArray(10)
+    wobbleX: FloatArray = FloatArray(12),
+    wobbleY: FloatArray = FloatArray(12),
+    showCrown: Boolean = false
 ) {
     val canvasW = size.width
     val canvasH = size.height
     val H = minOf(canvasW, canvasH) * 0.72f
-    val bodyW = H * 0.86f
+    val bodyW = H * 0.90f
     val cx = canvasW * 0.5f
     val baseCenterY = canvasH * 0.52f + pose.bodyOffsetY * H
 
     val highlight = BloopColors.highlightFor(pose.colourTint)
     val mid = BloopColors.midFor(pose.colourTint)
     val shadow = BloopColors.shadowFor(pose.colourTint)
-    val limbHighlight = BloopColors.darken(highlight, 0.08f)
-    val limbMid = BloopColors.darken(mid, 0.10f)
-    val limbShadow = BloopColors.darken(shadow, 0.12f)
+    val occlusion = BloopColors.darken(BloopColors.bodyOcclusion, pose.colourTint * 0.15f)
+    val limbHighlight = BloopColors.darken(highlight, 0.05f)
+    val limbMid = BloopColors.darken(mid, 0.07f)
+    val limbShadow = BloopColors.darken(shadow, 0.10f)
 
-    // 1. Contact shadow
-    val shadowY = canvasH * 0.52f + H * 0.54f
+    // 1. Soft ground contact shadow
+    val shadowY = canvasH * 0.52f + H * 0.52f
     val shadowScale = (1f - (-pose.bodyOffsetY * 1.5f).coerceAtLeast(0f)).coerceIn(0.45f, 1f)
     drawOval(
         color = BloopColors.contactShadow,
-        topLeft = Offset(cx - bodyW * 0.42f * shadowScale, shadowY - H * 0.045f),
-        size = Size(bodyW * 0.84f * shadowScale, H * 0.09f)
+        topLeft = Offset(cx - bodyW * 0.44f * shadowScale, shadowY - H * 0.045f),
+        size = Size(bodyW * 0.88f * shadowScale, H * 0.09f)
     )
 
     rotate(degrees = pose.bodyTilt + pose.bodyRotation, pivot = Offset(cx, baseCenterY)) {
@@ -343,7 +347,7 @@ fun DrawScope.drawBloop(
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            BloopColors.nightOuterGlow.copy(alpha = 0.45f * pose.glow),
+                            BloopColors.nightOuterGlow.copy(alpha = 0.40f * pose.glow),
                             Color.Transparent
                         ),
                         center = Offset(cx, baseCenterY),
@@ -354,32 +358,21 @@ fun DrawScope.drawBloop(
                 )
             }
 
-    // 2. Back foot (peeking out clearly at bottom)
-            drawFoot(
-                cx = cx - bodyW * 0.24f,
-                cy = topY + H * 0.97f,
-                width = H * 0.24f,
-                height = H * 0.15f,
-                angleDeg = pose.leftFootAngle - pose.bodyTilt * 0.35f,
-                highlight = limbHighlight,
-                shadow = limbShadow
-            )
-
-            // 3. Back arm (stubby rounded nub with secondary lag)
+            // 2. Back arm (stubby rounded nub at mid-height, slightly angled outward, secondary lag)
             drawArm(
-                shoulderX = cx - bodyW * 0.45f,
+                shoulderX = cx - bodyW * 0.44f,
                 shoulderY = topY + H * 0.56f,
-                length = H * 0.30f,
-                thickness = H * 0.16f,
-                angleDeg = pose.leftArmAngle - pose.bodyTilt * 0.4f,
+                length = H * 0.25f,
+                thickness = H * 0.15f,
+                angleDeg = pose.leftArmAngle - pose.bodyTilt * 0.4f - 12f,
                 isLeft = true,
                 highlight = limbHighlight,
                 mid = limbMid,
                 shadow = limbShadow
             )
 
-            // 4. Body (soft-body blob outline)
-            buildBloopBodyPath(
+            // 3. Ghost/mochi body with two rounded bottom foot bumps + small dip between them
+            buildMochiBodyPath(
                 path = bodyPath,
                 cx = cx,
                 topY = topY,
@@ -407,60 +400,50 @@ fun DrawScope.drawBloop(
                     highlight = highlight,
                     mid = mid,
                     shadow = shadow,
-                    rim = BloopColors.rimLight
+                    rim = occlusion
                 )
                 drawPath(path = bodyPath, brush = shaderBrush)
             } else {
-                // Android 8-12 layered fallback
+                // Android 8-12 matte clay fallback
                 drawPath(
                     path = bodyPath,
                     brush = Brush.radialGradient(
                         colors = listOf(highlight, mid, shadow),
-                        center = Offset(cx - bodyW * 0.18f + tiltX * 4f, topY + H * 0.25f + tiltY * 4f),
-                        radius = H * 0.85f
+                        center = Offset(cx - bodyW * 0.20f + tiltX * 3f, topY + H * 0.24f + tiltY * 3f),
+                        radius = H * 0.88f
                     )
                 )
-                // Glossy upper-left specular highlight
+                // Broad, dim clay diffuse highlight (no glossy shine)
                 drawOval(
                     brush = Brush.radialGradient(
-                        colors = listOf(Color.White.copy(alpha = 0.80f), Color.Transparent),
-                        center = Offset(cx - bodyW * 0.18f - tiltX * 4f, topY + H * 0.19f - tiltY * 4f),
-                        radius = bodyW * 0.24f
+                        colors = listOf(highlight.copy(alpha = 0.24f), Color.Transparent),
+                        center = Offset(cx - bodyW * 0.16f - tiltX * 3f, topY + H * 0.22f - tiltY * 3f),
+                        radius = bodyW * 0.36f
                     ),
-                    topLeft = Offset(cx - bodyW * 0.34f - tiltX * 4f, topY + H * 0.08f - tiltY * 4f),
-                    size = Size(bodyW * 0.36f, H * 0.20f)
+                    topLeft = Offset(cx - bodyW * 0.42f - tiltX * 3f, topY + H * 0.06f - tiltY * 3f),
+                    size = Size(bodyW * 0.56f, H * 0.34f)
                 )
-                // Secondary bottom-right specular highlight
+                // Gentle bottom occlusion
                 drawOval(
                     brush = Brush.radialGradient(
-                        colors = listOf(Color.White.copy(alpha = 0.32f), Color.Transparent),
-                        center = Offset(cx + bodyW * 0.20f, topY + H * 0.78f),
-                        radius = bodyW * 0.16f
+                        colors = listOf(occlusion.copy(alpha = 0.24f), Color.Transparent),
+                        center = Offset(cx, topY + H * 0.90f),
+                        radius = bodyW * 0.42f
                     ),
-                    topLeft = Offset(cx + bodyW * 0.06f, topY + H * 0.68f),
-                    size = Size(bodyW * 0.26f, H * 0.16f)
+                    topLeft = Offset(cx - bodyW * 0.36f, topY + H * 0.78f),
+                    size = Size(bodyW * 0.72f, H * 0.18f)
                 )
             }
 
-            // Fresnel rim light
+            // Subtle matte edge
             drawPath(
                 path = bodyPath,
                 color = BloopColors.rimLight,
-                style = Stroke(width = (H * 0.018f).coerceAtLeast(1f))
+                style = Stroke(width = (H * 0.012f).coerceAtLeast(1f))
             )
 
-            // HappyPop metaball droplet split at top
-            if (pose.bodyOffsetY < -0.04f) {
-                val dropR = H * 0.065f
-                drawCircle(
-                    color = highlight,
-                    radius = dropR,
-                    center = Offset(cx, topY - H * 0.08f)
-                )
-            }
-
-            // 5. Blush
-            val eyeSpacing = bodyW * 0.29f
+            // 4. Eyes (wide apart at ~45% height, dark navy #1F2433, NO blush)
+            val eyeSpacing = bodyW * 0.42f
             val eyeCenterY = topY + H * 0.45f
             val lookOffsetX = pose.eyeLookX * bodyW * 0.03f
             val lookOffsetY = pose.eyeLookY * H * 0.025f
@@ -468,35 +451,20 @@ fun DrawScope.drawBloop(
             val rightEyeX = cx + eyeSpacing * 0.5f + lookOffsetX
             val eyeY = eyeCenterY + lookOffsetY
 
-            val blushW = H * 0.14f
-            val blushH = H * 0.08f
-            val blushColor = BloopColors.blush.copy(alpha = 0.55f * pose.blushAlpha)
-            drawOval(
-                color = blushColor,
-                topLeft = Offset(leftEyeX - eyeSpacing * 0.48f - blushW * 0.5f, eyeY + H * 0.08f),
-                size = Size(blushW, blushH)
-            )
-            drawOval(
-                color = blushColor,
-                topLeft = Offset(rightEyeX + eyeSpacing * 0.48f - blushW * 0.5f, eyeY + H * 0.08f),
-                size = Size(blushW, blushH)
-            )
-
-            // 6. Eyes (bigger: 0.12H x 0.16H, lower & closer together)
-            val eyeW = H * 0.12f
-            val eyeH = H * 0.16f
+            val eyeW = H * 0.105f
+            val eyeH = H * 0.145f
             drawEye(leftEyeX, eyeY, eyeW, eyeH, pose.eyeOpen, pose.eyeShape, auxPath)
             drawEye(rightEyeX, eyeY, eyeW, eyeH, pose.eyeOpen, pose.eyeShape, auxPath)
 
-            // 7. Smile
-            val smileW = H * 0.12f * pose.smileWidth
-            val smileY = eyeY + H * 0.085f
-            val smileStroke = (H * 0.018f).coerceAtLeast(1.4f)
+            // 5. Small, thin, gentle smile between the eyes
+            val smileW = H * 0.11f * pose.smileWidth
+            val smileY = eyeY + H * 0.065f
+            val smileStroke = (H * 0.016f).coerceAtLeast(1.3f)
             auxPath.reset()
             auxPath.moveTo(cx - smileW * 0.5f + lookOffsetX * 0.5f, smileY)
             auxPath.quadraticTo(
                 cx + lookOffsetX * 0.5f,
-                smileY + H * 0.045f * pose.smileCurve,
+                smileY + H * 0.038f * pose.smileCurve,
                 cx + smileW * 0.5f + lookOffsetX * 0.5f,
                 smileY
             )
@@ -506,33 +474,25 @@ fun DrawScope.drawBloop(
                 style = Stroke(width = smileStroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
             )
 
-            // 8. Front foot
-            drawFoot(
-                cx = cx + bodyW * 0.24f,
-                cy = topY + H * 0.97f,
-                width = H * 0.24f,
-                height = H * 0.15f,
-                angleDeg = pose.rightFootAngle - pose.bodyTilt * 0.35f,
-                highlight = limbHighlight,
-                shadow = limbShadow
-            )
-
-            // 9. Front arm (visible stubby arm with secondary lag)
-            val rightShoulderX = cx + bodyW * 0.45f
+            // 6. Front arm (stubby rounded nub, slightly angled outward, secondary lag)
+            val rightShoulderX = cx + bodyW * 0.44f
             val rightShoulderY = topY + H * 0.56f
             drawArm(
                 shoulderX = rightShoulderX,
                 shoulderY = rightShoulderY,
-                length = H * 0.30f,
-                thickness = H * 0.16f,
-                angleDeg = pose.rightArmAngle - pose.bodyTilt * 0.4f,
+                length = H * 0.25f,
+                thickness = H * 0.15f,
+                angleDeg = pose.rightArmAngle - pose.bodyTilt * 0.4f + 12f,
                 isLeft = false,
                 highlight = limbHighlight,
                 mid = limbMid,
                 shadow = limbShadow
             )
 
-            // 10. Mood accessories
+            // 7. Mood accessories + optional celebration crown
+            if (showCrown) {
+                drawCrown(cx = cx, topY = topY, H = H, path = auxPath)
+            }
             when (mood) {
                 BloopMood.Night -> drawNightcapAndMoon(cx, topY, bodyW, H, auxPath)
                 BloopMood.Empty -> drawPencil(rightShoulderX, rightShoulderY, H, pose.rightArmAngle)
@@ -543,7 +503,28 @@ fun DrawScope.drawBloop(
     }
 }
 
-private fun buildBloopBodyPath(
+private fun DrawScope.drawCrown(cx: Float, topY: Float, H: Float, path: Path) {
+    val cw = H * 0.26f
+    val ch = H * 0.16f
+    val baseY = topY + H * 0.03f
+    path.reset()
+    path.moveTo(cx - cw * 0.5f, baseY)
+    path.lineTo(cx - cw * 0.55f, baseY - ch * 0.85f)
+    path.lineTo(cx - cw * 0.22f, baseY - ch * 0.45f)
+    path.lineTo(cx, baseY - ch)
+    path.lineTo(cx + cw * 0.22f, baseY - ch * 0.45f)
+    path.lineTo(cx + cw * 0.55f, baseY - ch * 0.85f)
+    path.lineTo(cx + cw * 0.5f, baseY)
+    path.close()
+    drawPath(path = path, color = BloopColors.crownGold)
+    drawPath(path = path, color = BloopColors.crownRim, style = Stroke(width = (H * 0.012f).coerceAtLeast(1f)))
+}
+
+/**
+ * Ghost/mochi silhouette: rounded dome top, wide soft body, sides curve out slightly,
+ * bottom edge has two soft rounded foot bumps with a small dip between them.
+ */
+private fun buildMochiBodyPath(
     path: Path,
     cx: Float,
     topY: Float,
@@ -554,29 +535,33 @@ private fun buildBloopBodyPath(
     ptsX: FloatArray,
     ptsY: FloatArray
 ) {
-    val count = 10
+    val count = 12
     val rx = bodyW * 0.5f
     val ry = bodyH * 0.5f
     val cy = topY + ry
-    val amp = if (enableWobble) bodyH * 0.015f else 0f
+    val amp = if (enableWobble) bodyH * 0.012f else 0f
 
     for (i in 0 until count) {
         val theta = (i.toFloat() / count) * 2f * PI.toFloat() - PI.toFloat() / 2f
         val sinT = sin(theta)
         val cosT = cos(theta)
-        // Custom non-egg bean blob: slightly flattened top, cheek bulges at sides, widest ~60% height, soft rounded bottom
-        val cheekBulge = if (sinT in -0.05f..0.48f) 1.08f else 1.0f
+        // Rounded dome top, slightly wider soft body
         val widthFactor = when {
-            sinT < -0.45f -> 0.84f + 0.12f * (1f + sinT)
-            sinT < 0.55f -> 1.02f * cheekBulge
-            else -> 0.90f
+            sinT < -0.50f -> 0.86f + 0.10f * (1f + sinT)
+            sinT < 0.55f -> 1.03f
+            else -> 0.94f
         }
+        // Bottom two foot bumps + small dip at center (cosT ≈ 0, sinT > 0.7)
         val heightFactor = when {
-            sinT < -0.70f -> 0.93f // slightly flattened top
-            sinT > 0.70f -> 0.95f  // soft rounded bottom
+            sinT < -0.75f -> 0.95f
+            sinT > 0.70f -> {
+                val centerDip = kotlin.math.exp(-(cosT * cosT) / 0.06f) * 0.11f
+                val footBump = kotlin.math.exp(-((kotlin.math.abs(cosT) - 0.45f) * (kotlin.math.abs(cosT) - 0.45f)) / 0.08f) * 0.06f
+                1.0f - centerDip + footBump
+            }
             else -> 1.0f
         }
-        val wOff = if (enableWobble) amp * sin(wobblePhase * 1.4f + i * 1.1f) else 0f
+        val wOff = if (enableWobble) amp * sin(wobblePhase * 1.4f + i * 1.05f) else 0f
         ptsX[i] = cx + cosT * rx * widthFactor + cosT * wOff
         ptsY[i] = cy + sinT * ry * heightFactor + sinT * wOff
     }

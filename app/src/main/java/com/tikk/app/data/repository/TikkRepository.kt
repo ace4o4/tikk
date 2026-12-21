@@ -121,6 +121,43 @@ class TikkRepository(
         recordTodaySnapshot()
     }
 
+    suspend fun saveTaskWithSubtasks(task: Task, subtasks: List<Subtask>) = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            taskDao.update(task.copy(updatedAt = now))
+            val existing = subtaskDao.getForTask(task.id)
+            val keptIds = subtasks.map { it.id }.filter { it > 0L }.toSet()
+            existing.filter { it.id !in keptIds }.forEach { removed ->
+                subtaskDao.delete(removed)
+            }
+            subtasks.forEachIndexed { index, sub ->
+                val cleanTitle = sub.title.trim()
+                if (cleanTitle.isNotEmpty()) {
+                    if (sub.id <= 0L) {
+                        subtaskDao.insert(
+                            Subtask(
+                                taskId = task.id,
+                                title = cleanTitle,
+                                isDone = sub.isDone,
+                                sortOrder = index,
+                                updatedAt = now
+                            )
+                        )
+                    } else {
+                        subtaskDao.update(
+                            sub.copy(
+                                title = cleanTitle,
+                                sortOrder = index,
+                                updatedAt = now
+                            )
+                        )
+                    }
+                }
+            }
+        }
+        recordTodaySnapshot()
+    }
+
     suspend fun toggleTaskDone(taskId: Long, isDone: Boolean) = withContext(Dispatchers.IO) {
         db.withTransaction {
             val current = taskDao.getById(taskId) ?: return@withTransaction

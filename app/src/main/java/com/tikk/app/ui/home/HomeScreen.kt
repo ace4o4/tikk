@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -28,6 +29,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -55,13 +57,21 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.tikk.app.R
 import com.tikk.app.ui.components.BoldDaysList
 import com.tikk.app.ui.components.ConfettiOverlay
+import com.tikk.app.ui.components.DayCompleteOverlay
 import com.tikk.app.ui.components.StatusIsland
 import com.tikk.app.ui.components.StatusIslandEvent
 import com.tikk.app.ui.components.StreakHeroCard
+import com.tikk.app.ui.components.SunMoonThemeButton
+import com.tikk.app.ui.components.WeekCompleteOverlay
 import com.tikk.app.ui.components.liquidGlass
 import com.tikk.app.ui.icons.AppIcons
 import com.tikk.app.ui.icons.TikkIcon
@@ -73,6 +83,7 @@ import com.tikk.app.ui.theme.DangerRed
 import com.tikk.app.ui.theme.LavenderBlob
 import com.tikk.app.ui.theme.LocalTikkColors
 import com.tikk.app.ui.theme.PeachTint
+import com.tikk.app.ui.theme.ThemeMode
 import com.tikk.app.util.BloopSoundPlayer
 import com.tikk.app.util.NotificationManagerHelper
 import dev.chrisbanes.haze.HazeState
@@ -81,6 +92,8 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
 import kotlin.random.Random
 
@@ -90,6 +103,8 @@ fun HomeScreen(
     hazeState: HazeState?,
     soundPlayer: BloopSoundPlayer,
     ongoingNotifEnabled: Boolean,
+    themeMode: ThemeMode,
+    onThemeModeChange: (ThemeMode) -> Unit,
     initialScrollIndex: Int = 0,
     initialScrollOffset: Int = 0,
     onScrollChanged: (Int, Int) -> Unit = { _, _ -> },
@@ -102,14 +117,18 @@ fun HomeScreen(
     onToggleTaskDone: (Long, Boolean) -> Unit,
     onDeleteTask: (Long) -> Unit,
     onUndoDelete: () -> Unit,
+    onToggleTaskSelection: (Long) -> Unit = {},
+    onSelectTasks: (Set<Long>) -> Unit = {},
+    onClearSelection: () -> Unit = {},
     onMarkTasksDoneBatch: (Set<Long>) -> Unit = {},
     onMoveTasksBatch: (Set<Long>, LocalDate) -> Unit = { _, _ -> },
     onDeleteTasksBatch: (Set<Long>) -> Unit = {},
     onUndoBatchDelete: () -> Unit = {},
     onReorderTasks: (List<Long>) -> Unit,
     onOpenTaskDetail: (Long) -> Unit,
-    onOpenSettings: () -> Unit,
     onDismissConfetti: () -> Unit,
+    onDismissDayCelebration: () -> Unit = {},
+    onDismissWeekCelebration: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -121,15 +140,15 @@ fun HomeScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var showWeekPicker by remember { mutableStateOf(false) }
-    var pastDaysExpanded by remember { mutableStateOf(false) }
+    var expandedEarlierDate by remember { mutableStateOf<LocalDate?>(null) }
 
-    // Multi-select state
-    var selectedTaskIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    // Lifted multi-select state (hides bottom nav bar when active)
+    val selectedTaskIds = uiState.selectedTaskIds
     val selectionMode = selectedTaskIds.isNotEmpty()
     var showBulkDeleteConfirm by remember { mutableStateOf(false) }
 
     BackHandler(enabled = selectionMode) {
-        selectedTaskIds = emptySet()
+        onClearSelection()
     }
 
     // Midnight rollover watcher
@@ -280,52 +299,47 @@ fun HomeScreen(
                                 TextButton(onClick = {
                                     val allIds = uiState.rollingDays.flatMap { it.openTasks + it.completedTasks }
                                         .map { it.task.id }.toSet()
-                                    selectedTaskIds = allIds
+                                    onSelectTasks(allIds)
                                 }) {
                                     Text("Select all", color = colors.accent)
                                 }
-                                TextButton(onClick = { selectedTaskIds = emptySet() }) {
+                                TextButton(onClick = onClearSelection) {
                                     Text("Cancel", color = colors.textSecondary)
                                 }
                             }
                         }
                     } else {
-                        Row(
+                        Column(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = colors.pillBlack,
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .clickable { showWeekPicker = true }
-                            ) {
-                                Text(
-                                    text = uiState.weekLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = colors.pillText,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                                )
-                            }
+                            CalmHomeGreeting(userName = uiState.userName)
 
-                            Box(
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .liquidGlass(
-                                        hazeState = hazeState,
-                                        shape = CircleShape,
-                                        cornerRadius = 21.dp
-                                    )
-                                    .clickable(onClick = onOpenSettings),
-                                contentAlignment = Alignment.Center
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                TikkIcon(
-                                    resId = AppIcons.Settings,
-                                    contentDescription = "Settings",
-                                    tint = colors.textPrimary,
-                                    modifier = Modifier.size(20.dp)
+                                Surface(
+                                    shape = CircleShape,
+                                    color = colors.pillBlack,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable { showWeekPicker = true }
+                                ) {
+                                    Text(
+                                        text = uiState.weekLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.pillText,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                    )
+                                }
+
+                                SunMoonThemeButton(
+                                    currentMode = themeMode,
+                                    hazeState = hazeState,
+                                    reduceMotion = uiState.reduceMotion,
+                                    onSelectMode = onThemeModeChange
                                 )
                             }
                         }
@@ -400,12 +414,8 @@ fun HomeScreen(
                         hazeState = hazeState,
                         selectionMode = selectionMode,
                         selectedTaskIds = selectedTaskIds,
-                        onToggleSelect = { id ->
-                            selectedTaskIds = if (id in selectedTaskIds) selectedTaskIds - id else selectedTaskIds + id
-                        },
-                        onEnterSelection = { id ->
-                            selectedTaskIds = setOf(id)
-                        },
+                        onToggleSelect = onToggleTaskSelection,
+                        onEnterSelection = { id -> onSelectTasks(setOf(id)) },
                         onToggleDay = onToggleExpandedDay,
                         onShiftWeek = onShiftWeek,
                         onAddTaskInline = onAddTaskInline,
@@ -417,6 +427,9 @@ fun HomeScreen(
                             val willBe100 = done && uiState.todayProgress.totalCount > 0 &&
                                 (uiState.todayProgress.doneCount + 1) >= uiState.todayProgress.totalCount
 
+                            val prevFrac = uiState.todayProgress.fraction
+                            val prevPct = uiState.todayProgress.percentage
+
                             onToggleTaskDone(taskId, done)
 
                             eventSeq += 1L
@@ -425,7 +438,9 @@ fun HomeScreen(
                                 title = taskTitle,
                                 isDone = done,
                                 isFirstOfDay = done && wasZeroDoneToday,
-                                is100Percent = willBe100
+                                is100Percent = willBe100,
+                                previousFraction = prevFrac,
+                                previousPct = prevPct
                             )
 
                             if (done) {
@@ -461,60 +476,65 @@ fun HomeScreen(
                     )
                 }
 
-                // Collapsible PAST DAYS section (last 7 days)
-                val nonEmptyPast = uiState.pastDays.filter { it.progress.totalCount > 0 }
-                if (nonEmptyPast.isNotEmpty()) {
-                    item(key = "past_days_header") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { pastDaysExpanded = !pastDaysExpanded }
-                                .padding(vertical = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                // Earlier this week: passed days of the current week, greyed (35%) under a 0.5dp hairline divider
+                if (uiState.pastDays.isNotEmpty()) {
+                    item(key = "earlier_this_week_divider") {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
+                            HorizontalDivider(thickness = 0.5.dp, color = colors.divider)
                             Text(
-                                text = "PAST DAYS (${nonEmptyPast.size})",
+                                text = "Earlier this week",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = colors.textSecondary
-                            )
-                            Text(
-                                text = if (pastDaysExpanded) "Hide" else "Show",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = colors.accent
                             )
                         }
                     }
 
-                    if (pastDaysExpanded) {
-                        item(key = "past_days_list") {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .alpha(0.65f),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                nonEmptyPast.forEach { past ->
-                                    Surface(
-                                        shape = RoundedCornerShape(16.dp),
-                                        color = colors.surfaceFlat
-                                    ) {
-                                        Column(modifier = Modifier.padding(14.dp)) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
+                    item(key = "earlier_this_week_list") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .alpha(0.35f),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            uiState.pastDays.forEach { past ->
+                                val isExpanded = expandedEarlierDate == past.date
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = colors.surfaceFlat,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .clickable {
+                                            expandedEarlierDate = if (isExpanded) null else past.date
+                                        }
+                                ) {
+                                    Column(modifier = Modifier.padding(14.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "${past.dayNameUpper} · ${past.dateFormatted}",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = colors.textPrimary
+                                            )
+                                            Text(
+                                                text = "${past.progress.percentage}% · ${past.openTasks.size} left",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = colors.textSecondary
+                                            )
+                                        }
+                                        if (isExpanded) {
+                                            if (past.openTasks.isEmpty() && past.completedTasks.isEmpty()) {
                                                 Text(
-                                                    text = "${past.dayNameUpper} · ${past.dateFormatted}",
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    color = colors.textSecondary
-                                                )
-                                                Text(
-                                                    text = "${past.progress.percentage}% · ${past.openTasks.size} left",
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    color = colors.textSecondary
+                                                    text = "No tasks",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = colors.textSecondary,
+                                                    modifier = Modifier.padding(top = 6.dp)
                                                 )
                                             }
                                             past.openTasks.forEach { openItem ->
@@ -537,6 +557,14 @@ fun HomeScreen(
                                                         Text("Move to today", color = colors.accent)
                                                     }
                                                 }
+                                            }
+                                            past.completedTasks.forEach { doneItem ->
+                                                Text(
+                                                    text = "✓ ${doneItem.task.title}",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = colors.textSecondary,
+                                                    modifier = Modifier.padding(top = 4.dp)
+                                                )
                                             }
                                         }
                                     }
@@ -564,14 +592,15 @@ fun HomeScreen(
             )
         }
 
-        // Multi-select liquid-glass action bar at bottom
+        // Multi-select liquid-glass action bar at bottom (replaces bottom nav bar)
         AnimatedVisibility(
             visible = selectionMode,
             enter = slideInVertically { it } + fadeIn(),
             exit = slideOutVertically { it } + fadeOut(),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(horizontal = 24.dp, vertical = 100.dp)
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 24.dp)
         ) {
             Box(
                 modifier = Modifier
@@ -586,7 +615,7 @@ fun HomeScreen(
                 ) {
                     TextButton(onClick = {
                         onMarkTasksDoneBatch(selectedTaskIds)
-                        selectedTaskIds = emptySet()
+                        onClearSelection()
                     }) {
                         Text("Mark done", color = colors.accent)
                     }
@@ -596,7 +625,7 @@ fun HomeScreen(
                             context,
                             { _, y, m, d ->
                                 onMoveTasksBatch(selectedTaskIds, LocalDate.of(y, m + 1, d))
-                                selectedTaskIds = emptySet()
+                                onClearSelection()
                             },
                             today.year, today.monthValue - 1, today.dayOfMonth
                         ).show()
@@ -609,7 +638,7 @@ fun HomeScreen(
                         } else {
                             val ids = selectedTaskIds
                             onDeleteTasksBatch(ids)
-                            selectedTaskIds = emptySet()
+                            onClearSelection()
                             scope.launch {
                                 snackbarHostState.currentSnackbarData?.dismiss()
                                 val res = snackbarHostState.showSnackbar(
@@ -631,6 +660,22 @@ fun HomeScreen(
             trigger = uiState.shouldTriggerConfetti,
             onFinished = onDismissConfetti
         )
+
+        DayCompleteOverlay(
+            info = uiState.dayCompleteCelebration,
+            hazeState = hazeState,
+            reduceMotion = uiState.reduceMotion,
+            hapticsEnabled = uiState.hapticsEnabled,
+            onDismiss = onDismissDayCelebration
+        )
+
+        WeekCompleteOverlay(
+            info = uiState.weekCompleteCelebration,
+            hazeState = hazeState,
+            reduceMotion = uiState.reduceMotion,
+            hapticsEnabled = uiState.hapticsEnabled,
+            onDismiss = onDismissWeekCelebration
+        )
     }
 
     if (showBulkDeleteConfirm) {
@@ -643,7 +688,7 @@ fun HomeScreen(
                     showBulkDeleteConfirm = false
                     val ids = selectedTaskIds
                     onDeleteTasksBatch(ids)
-                    selectedTaskIds = emptySet()
+                    onClearSelection()
                     scope.launch {
                         val res = snackbarHostState.showSnackbar(
                             message = "Deleted ${ids.size} tasks",
@@ -687,6 +732,52 @@ fun HomeScreen(
             confirmButton = {
                 TextButton(onClick = { showWeekPicker = false }) { Text("Close") }
             }
+        )
+    }
+}
+
+@Composable
+private fun CalmHomeGreeting(userName: String) {
+    val colors = LocalTikkColors.current
+    var nowTime by remember { mutableStateOf(LocalTime.now()) }
+    var nowDate by remember { mutableStateOf(LocalDate.now()) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000L)
+            nowTime = LocalTime.now()
+            nowDate = LocalDate.now()
+        }
+    }
+
+    val phrase = when (nowTime.hour) {
+        in 5..11 -> "Good morning"
+        in 12..16 -> "Good afternoon"
+        else -> "Good evening"
+    }
+    val cleanName = userName.trim()
+    val dateLabel = remember(nowDate) {
+        nowDate.format(DateTimeFormatter.ofPattern("EEEE, d MMM"))
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            text = buildAnnotatedString {
+                withStyle(SpanStyle(color = colors.textSecondary, fontWeight = FontWeight.Normal)) {
+                    append(if (cleanName.isNotEmpty()) "$phrase, " else phrase)
+                }
+                if (cleanName.isNotEmpty()) {
+                    withStyle(SpanStyle(color = colors.textPrimary, fontWeight = FontWeight.Medium)) {
+                        append(cleanName)
+                    }
+                }
+            },
+            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp)
+        )
+        Text(
+            text = dateLabel,
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+            color = colors.textSecondary
         )
     }
 }

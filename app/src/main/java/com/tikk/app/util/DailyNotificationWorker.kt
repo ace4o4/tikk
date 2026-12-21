@@ -135,6 +135,49 @@ class DailyNotificationWorker(
             NotificationManagerHelper.markNonReminderSent(context, "streak")
         }
 
+        // 4b. Day-ending alert (user-set time, default 9:00 PM)
+        if (openToday.isEmpty()) {
+            nm.cancel(2006)
+        } else if (settings.endOfDayAlertEnabled && nowTime.hour == settings.endOfDayHour &&
+            nowTime.minute >= settings.endOfDayMinute &&
+            NotificationManagerHelper.canSendNonReminderToday(context, "eod")
+        ) {
+            val midnight = java.time.LocalDateTime.of(today.plusDays(1), LocalTime.MIDNIGHT)
+            val untilMidnightMs = java.time.Duration.between(java.time.LocalDateTime.now(), midnight)
+                .toMillis().coerceAtLeast(60_000L)
+            val markAllIntent = PendingIntent.getBroadcast(
+                context, 2006,
+                Intent(context, NotificationActionReceiver::class.java).apply {
+                    action = NotificationActionReceiver.ACTION_MARK_ALL_TODAY_DONE
+                    putExtra(NotificationActionReceiver.EXTRA_NOTIF_ID, 2006)
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val moveTomIntent = PendingIntent.getBroadcast(
+                context, 2007,
+                Intent(context, NotificationActionReceiver::class.java).apply {
+                    action = NotificationActionReceiver.ACTION_MOVE_TOMORROW
+                    putExtra(NotificationActionReceiver.EXTRA_NOTIF_ID, 2006)
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val openIntent = PendingIntent.getActivity(
+                context, 2006, Intent(context, MainActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val bodyTitles = openToday.take(3).joinToString(", ") { it.task.title }
+            val notif = NotificationManagerHelper.buildCustomNotification(
+                context, NotificationChannels.EVENING_NUDGE, BloopMood.Focused,
+                "${openToday.size} tasks left today", bodyTitles,
+                doneToday, todayTasks.size, silent = true, timeoutMs = untilMidnightMs, contentIntent = openIntent
+            )
+                .addAction(0, "Mark all done", markAllIntent)
+                .addAction(0, "Move to tomorrow", moveTomIntent)
+                .build()
+            nm.notify(2006, notif)
+            NotificationManagerHelper.markNonReminderSent(context, "eod")
+        }
+
         // 5. Big plan deadlines (7d, 1d, 0d)
         if (settings.planDeadlinesEnabled && nowTime.hour in 9..18 &&
             NotificationManagerHelper.canSendNonReminderToday(context, "plan")

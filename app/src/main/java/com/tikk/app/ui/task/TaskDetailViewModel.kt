@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.tikk.app.TikkApplication
 import com.tikk.app.data.entities.Subtask
 import com.tikk.app.data.entities.Task
+import com.tikk.app.data.entities.TaskList
 import com.tikk.app.data.entities.TaskWithSubtasks
 import com.tikk.app.domain.ProgressResult
 import com.tikk.app.util.ReminderScheduler
@@ -20,6 +21,7 @@ import java.time.LocalDate
 
 data class TaskDetailUiState(
     val taskWithSubtasks: TaskWithSubtasks? = null,
+    val lists: List<TaskList> = emptyList(),
     val subtaskProgress: ProgressResult = ProgressResult(0, 0, 0, 0f),
     val hapticsEnabled: Boolean = true
 )
@@ -35,8 +37,9 @@ class TaskDetailViewModel(
 
     val uiState: StateFlow<TaskDetailUiState> = combine(
         repository.observeTaskWithSubtasks(taskId),
+        repository.observeLists(),
         preferences.settings
-    ) { item, settings ->
+    ) { item, lists, settings ->
         val subProgress = if (item != null) {
             calculator.calculateSubtasks(item.orderedSubtasks.map { it.isDone })
         } else {
@@ -44,6 +47,7 @@ class TaskDetailViewModel(
         }
         TaskDetailUiState(
             taskWithSubtasks = item,
+            lists = lists,
             subtaskProgress = subProgress,
             hapticsEnabled = settings.hapticsEnabled
         )
@@ -52,6 +56,39 @@ class TaskDetailViewModel(
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = TaskDetailUiState()
     )
+
+    fun saveAllChanges(
+        task: Task,
+        title: String,
+        notes: String?,
+        dueDate: LocalDate?,
+        reminderAt: Long?,
+        listId: Long,
+        priority: Int,
+        subtasks: List<Subtask>,
+        onSaved: () -> Unit
+    ) {
+        val trimmed = title.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            val updated = task.copy(
+                title = trimmed,
+                notes = notes?.trim()?.takeIf { it.isNotEmpty() },
+                dueDate = dueDate,
+                reminderAt = reminderAt,
+                listId = listId,
+                priority = priority
+            )
+            repository.saveTaskWithSubtasks(updated, subtasks)
+            if (reminderAt != null && !updated.isDone) {
+                ReminderScheduler.schedule(app, updated.id, updated.title, reminderAt)
+            } else {
+                ReminderScheduler.cancel(app, updated.id)
+            }
+            TikkWidgetUpdater.requestUpdate(app)
+            onSaved()
+        }
+    }
 
     fun updateTaskDetails(
         task: Task,

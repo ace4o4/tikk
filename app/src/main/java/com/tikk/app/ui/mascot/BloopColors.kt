@@ -4,15 +4,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 
 object BloopColors {
-    val bodyHighlight = Color(0xFFEAF2FF)
-    val bodyMid = Color(0xFF9CC3FF)
-    val bodyShadow = Color(0xFF6F8CFF)
-    val rimLight = Color(0x66C9B8FF) // 40% opacity
-    val eye = Color(0xFF151826)
+    // v5 stronger blue matte clay palette
+    val bodyHighlight = Color(0xFFB8CCFF) // lit side
+    val bodyMid = Color(0xFF8FB0FF)       // body base
+    val bodyShadow = Color(0xFF6F8FF5)    // shadow side
+    val bodyOcclusion = Color(0xFF5B7CF0) // deepest occlusion
+    val rimLight = Color(0x38DCE6FF)      // subtle soft matte edge
+    val eye = Color(0xFF1F2433)           // dark navy
     val eyeHighlight = Color(0xFFFFFFFF)
-    val smile = Color(0xFF151826)
-    val blush = Color(0x80FFB3C7) // 50% opacity
-    val contactShadow = Color(0x1F000000) // 12% black
+    val smile = Color(0xFF1F2433)
+    val blush = Color(0x00FFB3C7)         // no blush in v5
+    val contactShadow = Color(0x22000000) // soft ground contact shadow
+    val crownGold = Color(0xFFFFD166)
+    val crownRim = Color(0xFFFFE599)
 
     // Accessories
     val nightcapBlue = Color(0xFF5A74D8)

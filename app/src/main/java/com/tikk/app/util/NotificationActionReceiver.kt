@@ -17,6 +17,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
         const val ACTION_SNOOZE = "com.tikk.app.ACTION_TASK_SNOOZE"
         const val ACTION_MOVE_TOMORROW = "com.tikk.app.ACTION_MOVE_TOMORROW"
         const val ACTION_MOVE_MISSED = "com.tikk.app.ACTION_MOVE_MISSED"
+        const val ACTION_MARK_ALL_TODAY_DONE = "com.tikk.app.ACTION_MARK_ALL_TODAY_DONE"
         const val EXTRA_TASK_ID = "task_id"
         const val EXTRA_NOTIF_ID = "notif_id"
     }
@@ -59,6 +60,18 @@ class NotificationActionReceiver : BroadcastReceiver() {
                         val today = LocalDate.now()
                         val pastDates = (1L..14L).map { today.minusDays(it) }
                         repo.moveAllTasksToToday(pastDates, today)
+                    }
+                    ACTION_MARK_ALL_TODAY_DONE -> {
+                        val today = LocalDate.now()
+                        val all = repo.getAllTasksWithSubtasks()
+                        val openToday = all.filter {
+                            !it.task.isDone && (it.task.dueDate == today ||
+                                (it.task.dueDate == null && it.task.listId == com.tikk.app.data.db.TikkDatabase.TODAY_LIST_ID))
+                        }
+                        openToday.forEach { item ->
+                            repo.toggleTaskDone(item.task.id, true)
+                            ReminderScheduler.cancel(context, item.task.id)
+                        }
                     }
                 }
                 TikkWidgetUpdater.requestUpdate(context)

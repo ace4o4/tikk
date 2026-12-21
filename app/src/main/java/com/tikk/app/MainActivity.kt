@@ -5,10 +5,16 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -50,6 +56,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -247,7 +254,8 @@ private fun TikkRoot(app: TikkApplication, settings: AppSettings, hazeState: Haz
     }
 
     val tabs = listOf(TabRoute.Home, TabRoute.Plans, TabRoute.Stats, TabRoute.Settings)
-    val showBottomBar = currentRoute in tabs.map { it.route }
+    val isSelectionMode = currentRoute == TabRoute.Home.route && homeState.selectedTaskIds.isNotEmpty()
+    val showBottomBar = currentRoute in tabs.map { it.route } && !isSelectionMode
 
     Box(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -262,6 +270,8 @@ private fun TikkRoot(app: TikkApplication, settings: AppSettings, hazeState: Haz
                         hazeState = hazeState,
                         soundPlayer = app.container.soundPlayer,
                         ongoingNotifEnabled = settings.notifications.ongoingProgressEnabled,
+                        themeMode = settings.themeMode,
+                        onThemeModeChange = settingsViewModel::setThemeMode,
                         initialScrollIndex = scrollIdx,
                         initialScrollOffset = scrollOff,
                         onScrollChanged = { i, o ->
@@ -277,20 +287,18 @@ private fun TikkRoot(app: TikkApplication, settings: AppSettings, hazeState: Haz
                         onToggleTaskDone = homeViewModel::toggleTaskDone,
                         onDeleteTask = homeViewModel::deleteTask,
                         onUndoDelete = homeViewModel::undoDelete,
+                        onToggleTaskSelection = homeViewModel::toggleTaskSelection,
+                        onSelectTasks = homeViewModel::selectTasks,
+                        onClearSelection = homeViewModel::clearSelection,
                         onMarkTasksDoneBatch = homeViewModel::markTasksDone,
                         onMoveTasksBatch = homeViewModel::moveTasksToDate,
                         onDeleteTasksBatch = homeViewModel::deleteTasksBatch,
                         onUndoBatchDelete = homeViewModel::undoBatchDelete,
                         onReorderTasks = homeViewModel::reorderTasks,
                         onOpenTaskDetail = { taskId -> navController.navigate("task/$taskId") },
-                        onOpenSettings = {
-                            navController.navigate(TabRoute.Settings.route) {
-                                popUpTo(TabRoute.Home.route) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        onDismissConfetti = homeViewModel::dismissConfetti
+                        onDismissConfetti = homeViewModel::dismissConfetti,
+                        onDismissDayCelebration = homeViewModel::dismissDayCelebration,
+                        onDismissWeekCelebration = homeViewModel::dismissWeekCelebration
                     )
                 }
 
@@ -317,7 +325,8 @@ private fun TikkRoot(app: TikkApplication, settings: AppSettings, hazeState: Haz
                         uiState = statsState,
                         hazeState = hazeState,
                         reduceMotion = settings.reduceMotion,
-                        onRangeChange = statsViewModel::setRange
+                        onRangeChange = statsViewModel::setRange,
+                        onShiftPeriod = statsViewModel::shiftPeriod
                     )
                 }
 
@@ -337,6 +346,13 @@ private fun TikkRoot(app: TikkApplication, settings: AppSettings, hazeState: Haz
                         onMorningPlanChange = settingsViewModel::setMorningPlanEnabled,
                         onMissedTasksChange = settingsViewModel::setMissedTasksEnabled,
                         onPlanDeadlinesChange = settingsViewModel::setPlanDeadlinesEnabled,
+                        onWeekStartsSundayChange = settingsViewModel::setWeekStartsSunday,
+                        onEndOfDayAlertChange = settingsViewModel::setEndOfDayAlertEnabled,
+                        onEndOfDayTimeChange = settingsViewModel::setEndOfDayTime,
+                        onAutoCheckUpdatesChange = settingsViewModel::setAutoCheckUpdates,
+                        onCheckForUpdates = settingsViewModel::checkForUpdates,
+                        onDownloadUpdate = settingsViewModel::downloadAndInstallUpdate,
+                        onDismissUpdate = settingsViewModel::dismissUpdateDialog,
                         onOpenPlayground = { navController.navigate("bloop_playground") },
                         onOpenBackupRestore = { navController.navigate("backup_restore") },
                         onExportCrashLog = settingsViewModel::exportCrashLog,
@@ -393,12 +409,14 @@ private fun TikkRoot(app: TikkApplication, settings: AppSettings, hazeState: Haz
                     val detailState by detailViewModel.uiState.collectAsStateWithLifecycle()
                     TaskDetailScreen(
                         uiState = detailState,
+                        hazeState = hazeState,
                         onBack = { navController.popBackStack() },
                         onUpdateTask = detailViewModel::updateTaskDetails,
                         onToggleTaskDone = detailViewModel::toggleTaskDone,
                         onAddSubtask = detailViewModel::addSubtask,
                         onToggleSubtask = detailViewModel::toggleSubtask,
                         onDeleteSubtask = detailViewModel::deleteSubtask,
+                        onSaveAll = detailViewModel::saveAllChanges,
                         onDeleteTask = {
                             detailViewModel.deleteTask {
                                 navController.popBackStack()
@@ -409,7 +427,19 @@ private fun TikkRoot(app: TikkApplication, settings: AppSettings, hazeState: Haz
             }
         }
 
-        if (showBottomBar) {
+        AnimatedVisibility(
+            visible = showBottomBar,
+            enter = slideInVertically(
+                animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMedium)
+            ) { it } + fadeIn(tween(220)),
+            exit = slideOutVertically(
+                animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium)
+            ) { it } + fadeOut(tween(200)),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 24.dp)
+        ) {
             FloatingGlassNavRow(
                 tabs = tabs,
                 currentRoute = currentRoute,
@@ -418,18 +448,23 @@ private fun TikkRoot(app: TikkApplication, settings: AppSettings, hazeState: Haz
                 reduceMotion = settings.reduceMotion,
                 onSelectTab = { tab ->
                     if (currentRoute != tab.route) {
-                        navController.navigate(tab.route) {
-                            popUpTo(TabRoute.Home.route) { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
+                        if (tab == TabRoute.Home) {
+                            val popped = navController.popBackStack(TabRoute.Home.route, inclusive = false)
+                            if (!popped) {
+                                navController.navigate(TabRoute.Home.route) {
+                                    launchSingleTop = true
+                                }
+                            }
+                        } else {
+                            navController.navigate(tab.route) {
+                                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
                         }
                     }
                 },
-                onAddClick = { showAddSheet = !showAddSheet },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 24.dp, vertical = 24.dp)
+                onAddClick = { showAddSheet = !showAddSheet }
             )
         }
     }
@@ -528,6 +563,11 @@ private fun FloatingGlassNavRow(
                         animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
                         label = "tabIconMagnify"
                     )
+                    val gearRotation by animateFloatAsState(
+                        targetValue = if (selected && tab == TabRoute.Settings && !reduceMotion) 45f else 0f,
+                        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+                        label = "gearRotate"
+                    )
                     Column(
                         modifier = Modifier
                             .weight(1f)
@@ -549,6 +589,7 @@ private fun FloatingGlassNavRow(
                                 .graphicsLayer {
                                     scaleX = iconScale
                                     scaleY = iconScale
+                                    rotationZ = gearRotation
                                 }
                         )
                         Spacer(modifier = Modifier.height(2.dp))

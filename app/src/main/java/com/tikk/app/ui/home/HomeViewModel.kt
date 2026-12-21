@@ -42,6 +42,29 @@ data class DaySectionUi(
     val is100PercentPast: Boolean
 )
 
+data class DayCompleteInfo(
+    val date: LocalDate,
+    val tasksDone: Int,
+    val streak: Int
+)
+
+data class WeekCompleteInfo(
+    val weekKey: String,
+    val tasksDone: Int,
+    val streak: Int
+)
+
+/**
+ * Splits a 7-day week list into:
+ * - first: Today (if present) followed by upcoming days of this week
+ * - second: Earlier days of this week that have already passed
+ */
+fun splitCurrentWeekDays(weekDays: List<DaySectionUi>): Pair<List<DaySectionUi>, List<DaySectionUi>> {
+    val upcomingAndToday = weekDays.filter { !it.isPast }
+    val earlierThisWeek = weekDays.filter { it.isPast }
+    return upcomingAndToday to earlierThisWeek
+}
+
 data class HomeUiState(
     val userName: String = "",
     val weekStart: LocalDate = LocalDate.now().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)),
@@ -64,7 +87,10 @@ data class HomeUiState(
     val confettiEnabled: Boolean = true,
     val soundsEnabled: Boolean = false,
     val reduceMotion: Boolean = false,
-    val shouldTriggerConfetti: Boolean = false
+    val shouldTriggerConfetti: Boolean = false,
+    val selectedTaskIds: Set<Long> = emptySet(),
+    val dayCompleteCelebration: DayCompleteInfo? = null,
+    val weekCompleteCelebration: WeekCompleteInfo? = null
 )
 
 class HomeViewModel(application: Application) : AndroidViewModel(application) {
@@ -79,6 +105,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val expandedDate = MutableStateFlow<LocalDate?>(LocalDate.now())
     private val confettiTrigger = MutableStateFlow(false)
     private val todayTicker = MutableStateFlow(LocalDate.now())
+    private val selectedTaskIdsFlow = MutableStateFlow<Set<Long>>(emptySet())
+    private val dayCelebrationFlow = MutableStateFlow<DayCompleteInfo?>(null)
+    private val weekCelebrationFlow = MutableStateFlow<WeekCompleteInfo?>(null)
 
     private var lastDeletedSnapshot: TaskWithSubtasks? = null
     private var lastDeletedBatch: List<TaskWithSubtasks> = emptyList()
@@ -90,14 +119,33 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private data class UiControlFlags(
+        val expanded: LocalDate?,
+        val showConfetti: Boolean,
+        val today: LocalDate,
+        val selectedIds: Set<Long>,
+        val dayCeleb: DayCompleteInfo?,
+        val weekCeleb: WeekCompleteInfo?
+    )
+
     val uiState: StateFlow<HomeUiState> = combine(
         repository.observeLists(),
         repository.observeAllTasksWithSubtasks(),
         preferences.settings,
         selectedWeekStart,
-        combine(expandedDate, confettiTrigger, todayTicker) { exp, conf, td -> Triple(exp, conf, td) }
-    ) { lists, allTasks, settings, weekStart, flags ->
-        val (expanded, showConfetti, today) = flags
+        combine(
+            expandedDate,
+            confettiTrigger,
+            todayTicker,
+            selectedTaskIdsFlow,
+            combine(dayCelebrationFlow, weekCelebrationFlow) { d, w -> d to w }
+        ) { exp, conf, td, sel, celebs ->
+            UiControlFlags(exp, conf, td, sel, celebs.first, celebs.second)
+        }
+    ) { lists, allTasks, settings, rawWeekStart, flags ->
+        val (expanded, showConfetti, today, selectedIds, dayCeleb, weekCeleb) = flags
+        val firstDayOfWeek = if (settings.weekStartsSunday) DayOfWeek.SUNDAY else DayOfWeek.MONDAY
+        val weekStart = rawWeekStart.with(TemporalAdjusters.previousOrSame(firstDayOfWeek))
 
         val listColorMap = lists.associate { it.id to it.colorHex }
 
@@ -144,10 +192,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val weekDays = (0L..6L).map { offset -> buildDaySection(weekStart.plusDays(offset)) }
-        // Rolling days: TODAY first, then next 7 consecutive days
-        val rollingDays = (0L..7L).map { offset -> buildDaySection(today.plusDays(offset)) }
-        // Past days: last 7 days before today (most recent first)
-        val pastDays = (1L..7L).map { offset -> buildDaySection(today.minusDays(offset)) }
+        // Current week ONLY: Today + upcoming days on top, passed days of this week under hairline divider
+        val (rollingDays, pastDays) = splitCurrentWeekDays(weekDays)
 
         val todayInputs = tasksByDate[today].orEmpty().map {
             TaskProgressInput(
@@ -171,10 +217,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        val currentWeekMonday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-        val letters = listOf("M", "T", "W", "T", "F", "S", "S")
+        val currentWeekStart = today.with(TemporalAdjusters.previousOrSame(firstDayOfWeek))
+        val letters = if (settings.weekStartsSunday) {
+            listOf("S", "M", "T", "W", "T", "F", "S")
+        } else {
+            listOf("M", "T", "W", "T", "F", "S", "S")
+        }
         val weekBubbles = (0L..6L).map { idx ->
-            val date = currentWeekMonday.plusDays(idx)
+            val date = currentWeekStart.plusDays(idx)
             val qualified = dayQualifies(date)
             val state = when {
                 date == today && qualified -> WeekCircleState.TODAY_DONE
@@ -245,7 +295,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             confettiEnabled = settings.confettiEnabled,
             soundsEnabled = settings.soundsEnabled,
             reduceMotion = settings.reduceMotion,
-            shouldTriggerConfetti = showConfetti
+            shouldTriggerConfetti = showConfetti,
+            selectedTaskIds = selectedIds,
+            dayCompleteCelebration = dayCeleb,
+            weekCompleteCelebration = weekCeleb
         )
     }.stateIn(
         scope = viewModelScope,
@@ -342,19 +395,61 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun toggleTaskSelection(taskId: Long) {
+        val current = selectedTaskIdsFlow.value
+        selectedTaskIdsFlow.value = if (taskId in current) current - taskId else current + taskId
+    }
+
+    fun selectTasks(ids: Set<Long>) {
+        selectedTaskIdsFlow.value = ids
+    }
+
+    fun clearSelection() {
+        selectedTaskIdsFlow.value = emptySet()
+    }
+
     private suspend fun checkCelebration() {
         val today = LocalDate.now()
         val state = uiState.value
-        val todayDay = state.weekDays.firstOrNull { it.date == today } ?: return
-        val progress = todayDay.progress
-        if (progress.totalCount > 0 && progress.percentage == 100) {
-            val settings = preferences.settings.first()
-            val key = "${TikkDatabase.TODAY_LIST_ID}:$today"
-            if (settings.confettiEnabled && key !in settings.celebratedKeys) {
+        val settings = preferences.settings.first()
+        val todayDay = state.weekDays.firstOrNull { it.date == today }
+        val progress = todayDay?.progress
+        if (progress != null && progress.totalCount > 0 && progress.percentage == 100) {
+            val dayKey = "day:$today"
+            if (settings.confettiEnabled && dayKey !in settings.celebratedKeys) {
                 confettiTrigger.value = true
                 preferences.markCelebrated(TikkDatabase.TODAY_LIST_ID, today)
+                preferences.markDayCelebrated(today)
+                dayCelebrationFlow.value = DayCompleteInfo(
+                    date = today,
+                    tasksDone = progress.doneCount,
+                    streak = state.currentStreak
+                )
             }
         }
+        // Week complete check: every task Mon..Sun (or Sun..Sat) is done and week has >= 5 tasks
+        val weekTotal = state.weekDays.sumOf { it.progress.totalCount }
+        val weekDone = state.weekDays.sumOf { it.progress.doneCount }
+        val allWeekDone = weekTotal >= 5 && state.weekDays.all { d ->
+            d.openTasks.isEmpty()
+        }
+        val weekKey = state.weekStart.toString()
+        if (allWeekDone && settings.confettiEnabled && weekKey !in settings.celebratedWeeks) {
+            preferences.markWeekCelebrated(weekKey)
+            weekCelebrationFlow.value = WeekCompleteInfo(
+                weekKey = weekKey,
+                tasksDone = weekDone,
+                streak = state.currentStreak
+            )
+        }
+    }
+
+    fun dismissDayCelebration() {
+        dayCelebrationFlow.value = null
+    }
+
+    fun dismissWeekCelebration() {
+        weekCelebrationFlow.value = null
     }
 
     fun dismissConfetti() {

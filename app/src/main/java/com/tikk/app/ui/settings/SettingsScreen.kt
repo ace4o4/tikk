@@ -1,6 +1,7 @@
 package com.tikk.app.ui.settings
 
 import android.Manifest
+import android.app.TimePickerDialog
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -51,6 +52,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.tikk.app.R
+import com.tikk.app.ui.components.WaterProgressBar
 import com.tikk.app.ui.icons.AppIcons
 import com.tikk.app.ui.icons.TikkIcon
 import com.tikk.app.ui.mascot.Bloop
@@ -80,6 +82,13 @@ fun SettingsScreen(
     onMorningPlanChange: (Boolean) -> Unit,
     onMissedTasksChange: (Boolean) -> Unit,
     onPlanDeadlinesChange: (Boolean) -> Unit,
+    onWeekStartsSundayChange: (Boolean) -> Unit = {},
+    onEndOfDayAlertChange: (Boolean) -> Unit = {},
+    onEndOfDayTimeChange: (Int, Int) -> Unit = { _, _ -> },
+    onAutoCheckUpdatesChange: (Boolean) -> Unit = {},
+    onCheckForUpdates: () -> Unit = {},
+    onDownloadUpdate: () -> Unit = {},
+    onDismissUpdate: () -> Unit = {},
     onOpenPlayground: () -> Unit,
     onOpenBackupRestore: () -> Unit,
     onExportCrashLog: (android.net.Uri) -> Unit,
@@ -257,6 +266,37 @@ fun SettingsScreen(
                             if (it) ensureNotifPermission(); onPlanDeadlinesChange(it)
                         }
                         HorizontalDivider(color = colors.divider)
+                        AccentSwitchRow("Day-ending alert", "Alert if today's tasks remain", n.endOfDayAlertEnabled) {
+                            if (it) ensureNotifPermission(); onEndOfDayAlertChange(it)
+                        }
+                        if (n.endOfDayAlertEnabled) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Alert time", style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
+                                val timeFormatted = String.format("%02d:%02d", n.endOfDayHour, n.endOfDayMinute)
+                                TextButton(onClick = {
+                                    TimePickerDialog(
+                                        context,
+                                        { _, h, m -> onEndOfDayTimeChange(h, m) },
+                                        n.endOfDayHour,
+                                        n.endOfDayMinute,
+                                        false
+                                    ).show()
+                                }) {
+                                    Text(timeFormatted, color = colors.accent)
+                                }
+                            }
+                        }
+                        HorizontalDivider(color = colors.divider)
+                        AccentSwitchRow("Week starts on Sunday", "Default is Monday", uiState.settings.weekStartsSunday) {
+                            onWeekStartsSundayChange(it)
+                        }
+                        HorizontalDivider(color = colors.divider)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -378,14 +418,63 @@ fun SettingsScreen(
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "No internet permission · no ads · no tracking",
+                            text = "Internet is used only to check for updates. No ads, no tracking, no data collected.",
                             style = MaterialTheme.typography.labelLarge,
                             color = colors.accent
                         )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        AccentSwitchRow(
+                            title = "Auto-check weekly",
+                            subtitle = "Check GitHub Releases once a week",
+                            checked = uiState.settings.autoCheckUpdates,
+                            onCheckedChange = onAutoCheckUpdatesChange
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Button(
+                            onClick = onCheckForUpdates,
+                            enabled = !uiState.isCheckingUpdate,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = Color.White)
+                        ) {
+                            Text(if (uiState.isCheckingUpdate) "Checking…" else "Check for updates")
+                        }
                     }
                 }
             }
         }
+    }
+
+    uiState.availableUpdate?.let { rel ->
+        AlertDialog(
+            onDismissRequest = onDismissUpdate,
+            title = { Text("Update available: v${rel.versionName}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val mb = String.format("%.1f MB", rel.apkSizeBytes / (1024f * 1024f))
+                    Text("Size: $mb\n\n${rel.releaseNotes}", style = MaterialTheme.typography.bodyMedium)
+                    uiState.downloadProgress?.let { prog ->
+                        WaterProgressBar(
+                            progress = prog,
+                            height = 8.dp,
+                            reduceMotion = uiState.settings.reduceMotion
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = onDownloadUpdate,
+                    enabled = uiState.downloadProgress == null,
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = Color.White)
+                ) {
+                    Text(if (uiState.downloadProgress == null) "Update now" else "Downloading…")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissUpdate) { Text("Later") }
+            }
+        )
     }
 
     if (showResetDialog) {

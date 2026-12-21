@@ -293,15 +293,16 @@ private fun DayAccordionRow(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(2.dp)
-                        .clip(RoundedCornerShape(1.dp))
+                        .height(1.5.dp)
+                        .clip(CircleShape)
                         .background(colors.divider)
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(progressFraction)
-                            .height(2.dp)
-                            .background(colors.accent)
+                            .height(1.5.dp)
+                            .clip(CircleShape)
+                            .background(colors.accent.copy(alpha = 0.70f))
                     )
                 }
 
