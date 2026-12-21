@@ -2,7 +2,7 @@ import { defineConfig } from 'vite';
 import { resolve } from 'node:path';
 
 export default defineConfig({
-  base: process.env.BASE_PATH || '/tikk/',
+  base: process.env.BASE_PATH ?? (process.env.VERCEL ? '/' : '/tikk/'),
   build: {
     outDir: 'dist',
     emptyOutDir: true,
