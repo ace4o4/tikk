@@ -90,7 +90,8 @@ data class HomeUiState(
     val shouldTriggerConfetti: Boolean = false,
     val selectedTaskIds: Set<Long> = emptySet(),
     val dayCompleteCelebration: DayCompleteInfo? = null,
-    val weekCompleteCelebration: WeekCompleteInfo? = null
+    val weekCompleteCelebration: WeekCompleteInfo? = null,
+    val hungryBloopTaskId: Long? = null
 )
 
 class HomeViewModel(application: Application) : AndroidViewModel(application) {
@@ -108,6 +109,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val selectedTaskIdsFlow = MutableStateFlow<Set<Long>>(emptySet())
     private val dayCelebrationFlow = MutableStateFlow<DayCompleteInfo?>(null)
     private val weekCelebrationFlow = MutableStateFlow<WeekCompleteInfo?>(null)
+    private val hungryBloopTaskIdFlow = MutableStateFlow<Long?>(null)
 
     private var lastDeletedSnapshot: TaskWithSubtasks? = null
     private var lastDeletedBatch: List<TaskWithSubtasks> = emptyList()
@@ -125,7 +127,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         val today: LocalDate,
         val selectedIds: Set<Long>,
         val dayCeleb: DayCompleteInfo?,
-        val weekCeleb: WeekCompleteInfo?
+        val weekCeleb: WeekCompleteInfo?,
+        val hungryTaskId: Long?
     )
 
     val uiState: StateFlow<HomeUiState> = combine(
@@ -138,12 +141,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             confettiTrigger,
             todayTicker,
             selectedTaskIdsFlow,
-            combine(dayCelebrationFlow, weekCelebrationFlow) { d, w -> d to w }
+            combine(dayCelebrationFlow, weekCelebrationFlow, hungryBloopTaskIdFlow) { d, w, h -> Triple(d, w, h) }
         ) { exp, conf, td, sel, celebs ->
-            UiControlFlags(exp, conf, td, sel, celebs.first, celebs.second)
+            UiControlFlags(exp, conf, td, sel, celebs.first, celebs.second, celebs.third)
         }
     ) { lists, allTasks, settings, rawWeekStart, flags ->
-        val (expanded, showConfetti, today, selectedIds, dayCeleb, weekCeleb) = flags
+        val (expanded, showConfetti, today, selectedIds, dayCeleb, weekCeleb, hungryTaskId) = flags
         val firstDayOfWeek = if (settings.weekStartsSunday) DayOfWeek.SUNDAY else DayOfWeek.MONDAY
         val weekStart = rawWeekStart.with(TemporalAdjusters.previousOrSame(firstDayOfWeek))
 
@@ -298,7 +301,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             shouldTriggerConfetti = showConfetti,
             selectedTaskIds = selectedIds,
             dayCompleteCelebration = dayCeleb,
-            weekCompleteCelebration = weekCeleb
+            weekCompleteCelebration = weekCeleb,
+            hungryBloopTaskId = hungryTaskId
         )
     }.stateIn(
         scope = viewModelScope,
@@ -360,6 +364,21 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             if (reminderAt != null) {
                 ReminderScheduler.schedule(app, newId, title, reminderAt)
             }
+            if (title.trim().equals("bloop", ignoreCase = true)) {
+                preferences.unlockSecret("hungry_bloop")
+                hungryBloopTaskIdFlow.value = newId
+            }
+            TikkWidgetUpdater.requestUpdate(app)
+        }
+    }
+
+    fun finishHungryBloop(taskId: Long) {
+        viewModelScope.launch {
+            val existing = repository.getTaskById(taskId)
+            if (existing != null && existing.title.trim().equals("bloop", ignoreCase = true)) {
+                repository.updateTask(existing.copy(title = "Feed Bloop a real task"))
+            }
+            hungryBloopTaskIdFlow.value = null
             TikkWidgetUpdater.requestUpdate(app)
         }
     }

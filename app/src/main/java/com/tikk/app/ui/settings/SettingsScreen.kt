@@ -8,7 +8,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -40,6 +42,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -52,6 +55,9 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.tikk.app.R
+import com.tikk.app.data.preferences.BloopStyle
+import com.tikk.app.data.preferences.RefreshRateMode
+import com.tikk.app.ui.components.HarishSignatureOverlay
 import com.tikk.app.ui.components.WaterProgressBar
 import com.tikk.app.ui.icons.AppIcons
 import com.tikk.app.ui.icons.TikkIcon
@@ -62,6 +68,7 @@ import com.tikk.app.ui.mascot.rememberBloopController
 import com.tikk.app.ui.theme.DangerRed
 import com.tikk.app.ui.theme.LocalTikkColors
 import com.tikk.app.ui.theme.ThemeMode
+import com.tikk.app.util.AppUpdateManager
 import com.tikk.app.util.NotificationChannels
 import com.tikk.app.util.NotificationManagerHelper
 import kotlinx.coroutines.delay
@@ -89,6 +96,10 @@ fun SettingsScreen(
     onCheckForUpdates: () -> Unit = {},
     onDownloadUpdate: () -> Unit = {},
     onDismissUpdate: () -> Unit = {},
+    maxRefreshRateHz: Int = 60,
+    onRefreshRateModeChange: (RefreshRateMode) -> Unit = {},
+    onBloopStyleChange: (BloopStyle) -> Unit = {},
+    onUnlockHarishSecret: () -> Unit = {},
     onOpenPlayground: () -> Unit,
     onOpenBackupRestore: () -> Unit,
     onExportCrashLog: (android.net.Uri) -> Unit,
@@ -107,6 +118,8 @@ fun SettingsScreen(
     var nameSavedCheck by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
     var resetConfirmText by remember { mutableStateOf("") }
+    var versionTapCount by remember { mutableIntStateOf(0) }
+    var showHarishSignature by remember { mutableStateOf(false) }
 
     val aboutBloopController = rememberBloopController(BloopMood.Waking)
 
@@ -214,6 +227,42 @@ fun SettingsScreen(
                                         )
                                     }
                                 )
+                            }
+                        }
+
+                        HorizontalDivider(color = colors.divider)
+
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Refresh rate", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                RefreshRateMode.entries.forEach { mode ->
+                                    FilterChip(
+                                        selected = uiState.settings.refreshRateMode == mode,
+                                        onClick = { onRefreshRateModeChange(mode) },
+                                        label = { Text(mode.label) }
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "Your display supports up to $maxRefreshRateHz Hz",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textSecondary
+                            )
+                        }
+
+                        if ("crown_bloop" in uiState.settings.unlockedSecrets) {
+                            HorizontalDivider(color = colors.divider)
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("Bloop style", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    BloopStyle.entries.forEach { style ->
+                                        FilterChip(
+                                            selected = uiState.settings.bloopStyle == style,
+                                            onClick = { onBloopStyleChange(style) },
+                                            label = { Text(style.label) }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -439,11 +488,41 @@ fun SettingsScreen(
                         ) {
                             Text(if (uiState.isCheckingUpdate) "Checking…" else "Check for updates")
                         }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        val versionName = remember { AppUpdateManager.getCurrentVersionName(context) }
+                        Text(
+                            text = "Version $versionName",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.textSecondary,
+                            modifier = Modifier.clickable {
+                                versionTapCount += 1
+                                if (versionTapCount >= 7) {
+                                    versionTapCount = 0
+                                    showHarishSignature = true
+                                    onUnlockHarishSecret()
+                                }
+                            }
+                        )
+                        if (uiState.settings.unlockedSecrets.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Secrets found: ${uiState.settings.unlockedSecrets.size}/3",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.accent
+                            )
+                        }
                     }
                 }
             }
         }
     }
+
+    HarishSignatureOverlay(
+        visible = showHarishSignature,
+        hazeState = null,
+        reduceMotion = uiState.settings.reduceMotion,
+        onDismiss = { showHarishSignature = false }
+    )
 
     uiState.availableUpdate?.let { rel ->
         AlertDialog(

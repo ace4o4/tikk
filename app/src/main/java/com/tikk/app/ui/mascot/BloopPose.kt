@@ -16,7 +16,8 @@ enum class BloopReaction {
     Celebrate,
     TouchWobble,
     Hug,
-    Wave
+    Wave,
+    Dizzy
 }
 
 data class BloopPose(
@@ -37,6 +38,7 @@ data class BloopPose(
     val smileWidth: Float = 1f,       // multiplier on 0.12H
     val blushAlpha: Float = 0.5f,     // 0..1
     val glow: Float = 0f,             // 0..1 outer glow
-    val colourTint: Float = 0f        // 0 = day, 1 = night (-15% brightness)
+    val colourTint: Float = 0f,       // 0 = day, 1 = night (-15% brightness)
+    val isDizzy: Boolean = false
 )
 

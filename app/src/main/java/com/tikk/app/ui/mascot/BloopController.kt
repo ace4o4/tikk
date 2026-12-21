@@ -39,6 +39,9 @@ class BloopController(
     var isHugging by mutableStateOf(false)
         private set
 
+    var isDizzy by mutableStateOf(false)
+        private set
+
     var reduceMotion by mutableStateOf(false)
     var isActiveOnScreen by mutableStateOf(true)
 
@@ -126,7 +129,8 @@ class BloopController(
             smileWidth = animSmileWidth.value,
             blushAlpha = animBlushAlpha.value,
             glow = animGlow.value,
-            colourTint = animColourTint.value
+            colourTint = animColourTint.value,
+            isDizzy = isDizzy
         )
     }
 
@@ -202,6 +206,29 @@ class BloopController(
                     BloopReaction.Wave -> {
                         reactRightArm.snapTo(animRightArm.value)
                         BloopReactions.runWave(reactRightArm, reduceMotion)
+                    }
+                    BloopReaction.Dizzy -> {
+                        isDizzy = true
+                        if (!reduceMotion) {
+                            // Circle wobble
+                            repeat(3) {
+                                reactRotation.animateTo(-14f, tween(110))
+                                reactRotation.animateTo(14f, tween(110))
+                            }
+                            // Flop over sideways (clay squash)
+                            launch { reactScaleX.animateTo(1.16f, spring(dampingRatio = 0.5f, stiffness = 260f)) }
+                            launch { reactScaleY.animateTo(0.84f, spring(dampingRatio = 0.5f, stiffness = 260f)) }
+                            reactRotation.animateTo(84f, spring(dampingRatio = 0.55f, stiffness = 220f))
+                            delay(1000L)
+                            // Pop back up
+                            launch { reactScaleX.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 300f)) }
+                            launch { reactScaleY.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 300f)) }
+                            reactRotation.animateTo(0f, spring(dampingRatio = 0.5f, stiffness = 260f))
+                        } else {
+                            delay(600L)
+                        }
+                        isDizzy = false
+                        showSpeech("Okay okay, I'm awake!", force = true)
                     }
                     BloopReaction.Hug -> Unit
                 }

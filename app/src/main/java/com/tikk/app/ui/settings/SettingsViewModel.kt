@@ -7,6 +7,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.tikk.app.TikkApplication
 import com.tikk.app.data.preferences.AppSettings
+import com.tikk.app.data.preferences.BloopStyle
+import com.tikk.app.data.preferences.RefreshRateMode
 import com.tikk.app.ui.theme.ThemeMode
 import com.tikk.app.util.AppUpdateManager
 import com.tikk.app.util.CrashLogger
@@ -144,6 +146,18 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
     fun setAutoCheckUpdates(enabled: Boolean) {
         viewModelScope.launch { preferences.setAutoCheckUpdates(enabled) }
+    }
+
+    fun setRefreshRateMode(mode: RefreshRateMode) {
+        viewModelScope.launch { preferences.setRefreshRateMode(mode) }
+    }
+
+    fun setBloopStyle(style: BloopStyle) {
+        viewModelScope.launch { preferences.setBloopStyle(style) }
+    }
+
+    fun unlockHarishSecret() {
+        viewModelScope.launch { preferences.unlockSecret("harish_signature") }
     }
 
     fun checkForUpdates() {

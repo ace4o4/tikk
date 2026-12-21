@@ -15,8 +15,8 @@ object BloopColors {
     val smile = Color(0xFF1F2433)
     val blush = Color(0x00FFB3C7)         // no blush in v5
     val contactShadow = Color(0x22000000) // soft ground contact shadow
-    val crownGold = Color(0xFFFFD166)
-    val crownRim = Color(0xFFFFE599)
+    val crownGold = Color(0xFFC9B8FF) // soft purple crown (Crown Bloop)
+    val crownRim = Color(0xFF9E8CFF)
 
     // Accessories
     val nightcapBlue = Color(0xFF5A74D8)

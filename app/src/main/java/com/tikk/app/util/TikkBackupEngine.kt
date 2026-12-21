@@ -75,7 +75,9 @@ data class BackupSettingsPayload(
     val soundsEnabled: Boolean = false,
     val reduceMotion: Boolean = false,
     val celebratedKeys: Set<String> = emptySet(),
-    val celebratedWeeks: Set<String> = emptySet()
+    val celebratedWeeks: Set<String> = emptySet(),
+    val unlockedSecrets: Set<String> = emptySet(),
+    val bloopStyle: String = "CLASSIC"
 )
 
 data class BackupPayload(
@@ -473,6 +475,8 @@ object TikkBackupEngine {
             put("reduceMotion", p.settings.reduceMotion)
             put("celebratedKeys", JSONArray(p.settings.celebratedKeys.toList()))
             put("celebratedWeeks", JSONArray(p.settings.celebratedWeeks.toList()))
+            put("unlockedSecrets", JSONArray(p.settings.unlockedSecrets.toList()))
+            put("bloopStyle", p.settings.bloopStyle)
         })
     }
 
@@ -606,7 +610,11 @@ object TikkBackupEngine {
             } ?: emptySet(),
             celebratedWeeks = sObj?.optJSONArray("celebratedWeeks")?.let { arr ->
                 (0 until arr.length()).mapNotNull { arr.optString(it, null) }.toSet()
-            } ?: emptySet()
+            } ?: emptySet(),
+            unlockedSecrets = sObj?.optJSONArray("unlockedSecrets")?.let { arr ->
+                (0 until arr.length()).mapNotNull { arr.optString(it, null) }.toSet()
+            } ?: emptySet(),
+            bloopStyle = sObj?.optString("bloopStyle", "CLASSIC") ?: "CLASSIC"
         )
 
         return BackupPayload(lists, tasks, subtasks, plans, milestones, stats, settings)

@@ -67,6 +67,7 @@ import com.tikk.app.R
 import com.tikk.app.ui.components.BoldDaysList
 import com.tikk.app.ui.components.ConfettiOverlay
 import com.tikk.app.ui.components.DayCompleteOverlay
+import com.tikk.app.ui.components.HungryBloopOverlay
 import com.tikk.app.ui.components.StatusIsland
 import com.tikk.app.ui.components.StatusIslandEvent
 import com.tikk.app.ui.components.StreakHeroCard
@@ -129,6 +130,7 @@ fun HomeScreen(
     onDismissConfetti: () -> Unit,
     onDismissDayCelebration: () -> Unit = {},
     onDismissWeekCelebration: () -> Unit = {},
+    onFinishHungryBloop: (Long) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -675,6 +677,13 @@ fun HomeScreen(
             reduceMotion = uiState.reduceMotion,
             hapticsEnabled = uiState.hapticsEnabled,
             onDismiss = onDismissWeekCelebration
+        )
+
+        HungryBloopOverlay(
+            taskId = uiState.hungryBloopTaskId,
+            hazeState = hazeState,
+            reduceMotion = uiState.reduceMotion,
+            onFinished = onFinishHungryBloop
         )
     }
 

@@ -29,8 +29,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -66,6 +68,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.tikk.app.R
+import com.tikk.app.data.preferences.BloopStyle
 import com.tikk.app.ui.icons.AppIcons
 import com.tikk.app.ui.icons.TikkIcon
 import com.tikk.app.ui.theme.LocalTikkColors
@@ -74,6 +77,9 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
+
+val LocalBloopStyle = compositionLocalOf { BloopStyle.CLASSIC }
+val LocalOnDizzyUnlock = compositionLocalOf<() -> Unit> { {} }
 
 @Composable
 fun Bloop(
@@ -92,6 +98,10 @@ fun Bloop(
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val tapPhrases = stringArrayResource(R.array.bloop_tap_phrases)
+    val bloopStyle = LocalBloopStyle.current
+    val onDizzyUnlock = LocalOnDizzyUnlock.current
+    val effectiveCrown = showCrown || bloopStyle == BloopStyle.CROWN
+    val tapTimestamps = remember { ArrayDeque<Long>() }
 
     val systemAnimatorScale = remember(context) {
         runCatching {
@@ -231,21 +241,32 @@ fun Bloop(
                 .pointerInput(controller) {
                     detectTapGestures(
                         onTap = { tapOffset ->
-                            if (!controller.reduceMotion) {
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                rippleOrigin = tapOffset
-                                scope.launch {
-                                    rippleProgress.snapTo(0.01f)
-                                    rippleProgress.animateTo(1f, tween(450))
-                                    rippleProgress.snapTo(0f)
-                                }
+                            val now = System.currentTimeMillis()
+                            tapTimestamps.addLast(now)
+                            while (tapTimestamps.isNotEmpty() && now - tapTimestamps.first() > 4000L) {
+                                tapTimestamps.removeFirst()
                             }
-                            controller.react(BloopReaction.TouchWobble)
-                            if (tapPhrases.isNotEmpty()) {
-                                controller.showSpeech(
-                                    tapPhrases[Random.nextInt(tapPhrases.size)],
-                                    force = true
-                                )
+                            if (tapTimestamps.size >= 10) {
+                                tapTimestamps.clear()
+                                controller.react(BloopReaction.Dizzy)
+                                onDizzyUnlock()
+                            } else {
+                                if (!controller.reduceMotion) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    rippleOrigin = tapOffset
+                                    scope.launch {
+                                        rippleProgress.snapTo(0.01f)
+                                        rippleProgress.animateTo(1f, tween(450))
+                                        rippleProgress.snapTo(0f)
+                                    }
+                                }
+                                controller.react(BloopReaction.TouchWobble)
+                                if (tapPhrases.isNotEmpty()) {
+                                    controller.showSpeech(
+                                        tapPhrases[Random.nextInt(tapPhrases.size)],
+                                        force = true
+                                    )
+                                }
                             }
                             onTap?.invoke()
                         },
@@ -275,7 +296,7 @@ fun Bloop(
                     auxPath = auxPath,
                     wobbleX = wobbleX,
                     wobbleY = wobbleY,
-                    showCrown = showCrown
+                    showCrown = effectiveCrown
                 )
 
                 // Touch ripple rings across body
@@ -453,8 +474,8 @@ fun DrawScope.drawBloop(
 
             val eyeW = H * 0.105f
             val eyeH = H * 0.145f
-            drawEye(leftEyeX, eyeY, eyeW, eyeH, pose.eyeOpen, pose.eyeShape, auxPath)
-            drawEye(rightEyeX, eyeY, eyeW, eyeH, pose.eyeOpen, pose.eyeShape, auxPath)
+            drawEye(leftEyeX, eyeY, eyeW, eyeH, pose.eyeOpen, pose.eyeShape, pose.isDizzy, wobblePhase, auxPath)
+            drawEye(rightEyeX, eyeY, eyeW, eyeH, pose.eyeOpen, pose.eyeShape, pose.isDizzy, wobblePhase, auxPath)
 
             // 5. Small, thin, gentle smile between the eyes
             val smileW = H * 0.11f * pose.smileWidth
@@ -635,9 +656,31 @@ private fun DrawScope.drawEye(
     h: Float,
     eyeOpen: Float,
     eyeShape: Float,
+    isDizzy: Boolean,
+    phase: Float,
     auxPath: Path
 ) {
     val strokeW = (w * 0.24f).coerceAtLeast(1.4f)
+    if (isDizzy) {
+        auxPath.reset()
+        val turns = 2.2f
+        val steps = 22
+        val maxR = w * 0.62f
+        for (i in 0..steps) {
+            val t = i.toFloat() / steps
+            val a = t * turns * 2f * PI.toFloat() + phase * 6f
+            val r = t * maxR
+            val px = cx + cos(a) * r
+            val py = cy + sin(a) * r
+            if (i == 0) auxPath.moveTo(px, py) else auxPath.lineTo(px, py)
+        }
+        drawPath(
+            path = auxPath,
+            color = BloopColors.eye,
+            style = Stroke(width = (strokeW * 0.85f).coerceAtLeast(1.2f), cap = StrokeCap.Round)
+        )
+        return
+    }
     if (eyeShape >= 0.5f) {
         auxPath.reset()
         auxPath.moveTo(cx - w * 0.65f, cy + h * 0.15f)

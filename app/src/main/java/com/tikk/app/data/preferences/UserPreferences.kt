@@ -18,6 +18,17 @@ import java.time.ZoneId
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "tikk_prefs")
 
+enum class RefreshRateMode(val label: String) {
+    AUTO("Auto"),
+    SMOOTH("Smooth"),
+    BATTERY_SAVER("Battery saver")
+}
+
+enum class BloopStyle(val label: String) {
+    CLASSIC("Classic"),
+    CROWN("Crown")
+}
+
 data class ResumeSnapshot(
     val route: String = "home",
     val weekStartEpochDay: Long? = null,
@@ -70,6 +81,9 @@ data class AppSettings(
     val celebratedWeeks: Set<String> = emptySet(),
     val autoCheckUpdates: Boolean = false,
     val lastUpdatedVersion: String? = null,
+    val refreshRateMode: RefreshRateMode = RefreshRateMode.AUTO,
+    val unlockedSecrets: Set<String> = emptySet(),
+    val bloopStyle: BloopStyle = BloopStyle.CLASSIC,
     val notifications: NotificationSettings = NotificationSettings(),
     val resume: ResumeSnapshot = ResumeSnapshot(),
     val backup: BackupSettings = BackupSettings()
@@ -92,6 +106,9 @@ class UserPreferences(private val context: Context) {
         val CELEBRATED_WEEKS = stringSetPreferencesKey("celebrated_weeks")
         val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
         val LAST_UPDATED_VERSION = stringPreferencesKey("last_updated_version")
+        val REFRESH_RATE_MODE = stringPreferencesKey("refresh_rate_mode")
+        val UNLOCKED_SECRETS = stringSetPreferencesKey("unlocked_secrets")
+        val BLOOP_STYLE = stringPreferencesKey("bloop_style")
 
         val NOTIF_REMINDERS = booleanPreferencesKey("notif_reminders")
         val NOTIF_EVENING = booleanPreferencesKey("notif_evening")
@@ -143,6 +160,13 @@ class UserPreferences(private val context: Context) {
             celebratedWeeks = prefs[Keys.CELEBRATED_WEEKS] ?: emptySet(),
             autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: false,
             lastUpdatedVersion = prefs[Keys.LAST_UPDATED_VERSION],
+            refreshRateMode = runCatching {
+                RefreshRateMode.valueOf(prefs[Keys.REFRESH_RATE_MODE] ?: RefreshRateMode.AUTO.name)
+            }.getOrDefault(RefreshRateMode.AUTO),
+            unlockedSecrets = prefs[Keys.UNLOCKED_SECRETS] ?: emptySet(),
+            bloopStyle = runCatching {
+                BloopStyle.valueOf(prefs[Keys.BLOOP_STYLE] ?: BloopStyle.CLASSIC.name)
+            }.getOrDefault(BloopStyle.CLASSIC),
             notifications = NotificationSettings(
                 remindersEnabled = prefs[Keys.NOTIF_REMINDERS] ?: true,
                 eveningNudgeEnabled = prefs[Keys.NOTIF_EVENING] ?: true,
@@ -212,6 +236,26 @@ class UserPreferences(private val context: Context) {
             if (version == null) it.remove(Keys.LAST_UPDATED_VERSION)
             else it[Keys.LAST_UPDATED_VERSION] = version
         }
+    }
+
+    suspend fun setRefreshRateMode(mode: RefreshRateMode) {
+        context.dataStore.edit { it[Keys.REFRESH_RATE_MODE] = mode.name }
+    }
+
+    suspend fun setBloopStyle(style: BloopStyle) {
+        context.dataStore.edit { it[Keys.BLOOP_STYLE] = style.name }
+    }
+
+    suspend fun unlockSecret(secretId: String): Boolean {
+        var newlyUnlocked = false
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.UNLOCKED_SECRETS] ?: emptySet()
+            if (secretId !in current) {
+                newlyUnlocked = true
+                prefs[Keys.UNLOCKED_SECRETS] = current + secretId
+            }
+        }
+        return newlyUnlocked
     }
 
     suspend fun setStreakOnly100Percent(only100: Boolean) {
@@ -310,7 +354,9 @@ class UserPreferences(private val context: Context) {
         reduceMotion: Boolean,
         weekStartsSunday: Boolean = false,
         celebratedKeys: Set<String> = emptySet(),
-        celebratedWeeks: Set<String> = emptySet()
+        celebratedWeeks: Set<String> = emptySet(),
+        unlockedSecrets: Set<String> = emptySet(),
+        bloopStyle: BloopStyle = BloopStyle.CLASSIC
     ) {
         context.dataStore.edit {
             it[Keys.USER_NAME] = userName
@@ -324,6 +370,8 @@ class UserPreferences(private val context: Context) {
             it[Keys.REDUCE_MOTION] = reduceMotion
             if (celebratedKeys.isNotEmpty()) it[Keys.CELEBRATED_KEYS] = celebratedKeys
             if (celebratedWeeks.isNotEmpty()) it[Keys.CELEBRATED_WEEKS] = celebratedWeeks
+            if (unlockedSecrets.isNotEmpty()) it[Keys.UNLOCKED_SECRETS] = unlockedSecrets
+            it[Keys.BLOOP_STYLE] = bloopStyle.name
             it[Keys.ONBOARDING_DONE] = true
         }
     }

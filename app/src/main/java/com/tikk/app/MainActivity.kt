@@ -1,5 +1,6 @@
 package com.tikk.app
 
+import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -39,9 +40,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -51,6 +54,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -74,6 +79,8 @@ import com.tikk.app.ui.home.HomeViewModel
 import com.tikk.app.ui.icons.AppIcons
 import com.tikk.app.ui.icons.TikkIcon
 import com.tikk.app.ui.mascot.BloopPlaygroundScreen
+import com.tikk.app.ui.mascot.LocalBloopStyle
+import com.tikk.app.ui.mascot.LocalOnDizzyUnlock
 import com.tikk.app.ui.onboarding.OnboardingScreen
 import com.tikk.app.ui.plans.PlansScreen
 import com.tikk.app.ui.plans.PlansViewModel
@@ -91,6 +98,9 @@ import com.tikk.app.ui.theme.LocalTikkColors
 import com.tikk.app.ui.theme.ThemeMode
 import com.tikk.app.ui.theme.TikkTheme
 import com.tikk.app.util.DailyNotificationWorker
+import com.tikk.app.util.DisplayRefreshCapability
+import com.tikk.app.util.LocalRefreshRateBoost
+import com.tikk.app.util.RefreshRateController
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.haze
 import kotlinx.coroutines.delay
@@ -105,10 +115,20 @@ private sealed class TabRoute(val route: String, val label: String, @DrawableRes
 }
 
 class MainActivity : ComponentActivity() {
+    private var refreshCapability by mutableStateOf(DisplayRefreshCapability(60, 0, 60f))
+    private var currentRefreshMode = com.tikk.app.data.preferences.RefreshRateMode.AUTO
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        refreshCapability = RefreshRateController.detectCapability(this)
+        RefreshRateController.applyRefreshRate(this, currentRefreshMode, refreshCapability, isActiveMotion = true)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        refreshCapability = RefreshRateController.detectCapability(this)
         val app = application as TikkApplication
         DailyNotificationWorker.schedule(this)
 
@@ -116,8 +136,45 @@ class MainActivity : ComponentActivity() {
             val settings by app.container.userPreferences.settings.collectAsStateWithLifecycle(
                 initialValue = AppSettings(themeMode = ThemeMode.LIGHT)
             )
+            currentRefreshMode = settings.refreshRateMode
+            var lastMotionBoostMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+            var isMotionActive by remember { mutableStateOf(true) }
+            val boostRefresh: () -> Unit = remember {
+                {
+                    lastMotionBoostMs = System.currentTimeMillis()
+                    if (!isMotionActive) isMotionActive = true
+                }
+            }
+
+            LaunchedEffect(settings.refreshRateMode, refreshCapability, isMotionActive) {
+                RefreshRateController.applyRefreshRate(
+                    activity = this@MainActivity,
+                    mode = settings.refreshRateMode,
+                    capability = refreshCapability,
+                    isActiveMotion = isMotionActive
+                )
+            }
+
+            LaunchedEffect(lastMotionBoostMs, settings.refreshRateMode) {
+                if (settings.refreshRateMode == com.tikk.app.data.preferences.RefreshRateMode.AUTO) {
+                    isMotionActive = true
+                    delay(2000L)
+                    if (System.currentTimeMillis() - lastMotionBoostMs >= 1950L) {
+                        isMotionActive = false
+                    }
+                }
+            }
+
             var showSplash by remember { mutableStateOf(!ColdStartTracker.hasPlayedIntro) }
+            var secretToast by remember { mutableStateOf<String?>(null) }
             val scope = rememberCoroutineScope()
+
+            LaunchedEffect(secretToast) {
+                if (secretToast != null) {
+                    delay(3000L)
+                    secretToast = null
+                }
+            }
 
             // K.9: If Android system backup already restored user tasks, skip onboarding
             LaunchedEffect(settings.hasCompletedOnboarding) {
@@ -126,9 +183,32 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            CompositionLocalProvider(
+                LocalRefreshRateBoost provides boostRefresh,
+                LocalBloopStyle provides settings.bloopStyle,
+                LocalOnDizzyUnlock provides {
+                    scope.launch {
+                        val newly = app.container.userPreferences.unlockSecret("crown_bloop")
+                        if (newly) {
+                            secretToast = "Secret unlocked: Crown Bloop"
+                        }
+                    }
+                }
+            ) {
             TikkTheme(themeMode = settings.themeMode) {
                 val rootHazeState = remember { HazeState() }
-                Box(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    awaitPointerEvent(PointerEventPass.Initial)
+                                    boostRefresh()
+                                }
+                            }
+                        }
+                ) {
                     GlassBackgroundBlobs(
                         reduceMotion = settings.reduceMotion,
                         modifier = Modifier.haze(state = rootHazeState)
@@ -175,7 +255,29 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     } else {
-                        TikkRoot(app = app, settings = settings, hazeState = rootHazeState)
+                        TikkRoot(
+                            app = app,
+                            settings = settings,
+                            hazeState = rootHazeState,
+                            maxRefreshRateHz = refreshCapability.maxRefreshRateHz
+                        )
+                    }
+
+                    secretToast?.let { toastText ->
+                        androidx.compose.material3.Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = 56.dp)
+                        ) {
+                            Text(
+                                text = toastText,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = androidx.compose.ui.graphics.Color.White,
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
+                            )
+                        }
                     }
 
                     if (showSplash) {
@@ -186,12 +288,18 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+            }
         }
     }
 }
 
 @Composable
-private fun TikkRoot(app: TikkApplication, settings: AppSettings, hazeState: HazeState) {
+private fun TikkRoot(
+    app: TikkApplication,
+    settings: AppSettings,
+    hazeState: HazeState,
+    maxRefreshRateHz: Int
+) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
@@ -298,7 +406,8 @@ private fun TikkRoot(app: TikkApplication, settings: AppSettings, hazeState: Haz
                         onOpenTaskDetail = { taskId -> navController.navigate("task/$taskId") },
                         onDismissConfetti = homeViewModel::dismissConfetti,
                         onDismissDayCelebration = homeViewModel::dismissDayCelebration,
-                        onDismissWeekCelebration = homeViewModel::dismissWeekCelebration
+                        onDismissWeekCelebration = homeViewModel::dismissWeekCelebration,
+                        onFinishHungryBloop = homeViewModel::finishHungryBloop
                     )
                 }
 
@@ -353,6 +462,10 @@ private fun TikkRoot(app: TikkApplication, settings: AppSettings, hazeState: Haz
                         onCheckForUpdates = settingsViewModel::checkForUpdates,
                         onDownloadUpdate = settingsViewModel::downloadAndInstallUpdate,
                         onDismissUpdate = settingsViewModel::dismissUpdateDialog,
+                        maxRefreshRateHz = maxRefreshRateHz,
+                        onRefreshRateModeChange = settingsViewModel::setRefreshRateMode,
+                        onBloopStyleChange = settingsViewModel::setBloopStyle,
+                        onUnlockHarishSecret = settingsViewModel::unlockHarishSecret,
                         onOpenPlayground = { navController.navigate("bloop_playground") },
                         onOpenBackupRestore = { navController.navigate("backup_restore") },
                         onExportCrashLog = settingsViewModel::exportCrashLog,
