@@ -444,12 +444,15 @@ document.querySelectorAll<HTMLButtonElement>('.faq-btn').forEach((btn) => {
   });
 });
 
-// Footer signature & TIKK water fill on scroll-in
+// Footer Bloop writing Harish's signature on scroll-in
 const sigEl = document.getElementById('footer-sig');
+const footerBloopEl = document.getElementById('footer-bloop') as HTMLCanvasElement | null;
+const footerBloop = footerBloopEl ? mountBloopCanvas(footerBloopEl, { initialMood: 'Focused' }) : null;
+
 if (sigEl) {
   ScrollTrigger.create({
     trigger: sigEl,
-    start: 'top 90%',
+    start: 'top 92%',
     once: true,
     onEnter: () => {
       const path = sigEl.querySelector('path');
@@ -457,14 +460,28 @@ if (sigEl) {
         const len = path.getTotalLength();
         path.style.strokeDasharray = `${len}`;
         path.style.strokeDashoffset = `${len}`;
-        path.animate([{ strokeDashoffset: len }, { strokeDashoffset: 0 }], {
-          duration: 1600,
-          easing: 'cubic-bezier(.2,.8,.2,1)',
-          fill: 'forwards'
-        });
+        const start = performance.now();
+        const dur = 1800;
+        const step = (now: number) => {
+          const t = Math.min(1, (now - start) / dur);
+          const eased = 1 - Math.pow(1 - t, 3);
+          path.style.strokeDashoffset = `${len * (1 - eased)}`;
+          if (footerBloopEl) {
+            const pt = path.getPointAtLength(len * eased);
+            const xShift = (pt.x / 320) * 140;
+            const yShift = (pt.y / 90 - 0.6) * 14;
+            footerBloopEl.style.transform = `translate(${xShift}px, ${yShift}px)`;
+          }
+          if (t < 1) {
+            requestAnimationFrame(step);
+          } else {
+            if (footerBloopEl) footerBloopEl.style.transform = 'translate(0px, 0px)';
+            footerBloop?.setMood('Cheering');
+            footerBloop?.pop();
+          }
+        };
+        requestAnimationFrame(step);
       }
-      const wm = document.getElementById('footer-wordmark');
-      if (wm) wm.style.background = 'linear-gradient(0deg, var(--accent) 100%, transparent 100%)';
     }
   });
 }

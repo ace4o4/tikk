@@ -347,15 +347,9 @@ body {
 
 /* Footer full-width outline TIKK */
 footer { padding: 48px 0 64px; border-top: 1px solid var(--divider); margin-top: 40px; }
-.footer-wordmark {
-  font-family: 'Barlow Semi Condensed', sans-serif; font-weight: 800; font-size: clamp(72px, 20vw, 220px);
-  line-height: 0.85; letter-spacing: -0.03em; text-align: center;
-  -webkit-text-stroke: 2px var(--accent); color: transparent;
-  background: linear-gradient(0deg, var(--accent) 0%, transparent 0%);
-  -webkit-background-clip: text; background-clip: text;
-  transition: background-size 800ms var(--ease-move);
-}
-.sig-svg { width: 200px; height: 58px; color: var(--text); }
+.footer-wordmark-svg { width: 100%; max-height: 180px; display: block; overflow: visible; }
+.footer-sig-wrap { position: relative; display: inline-flex; align-items: flex-end; gap: 6px; }
+.sig-svg { width: 210px; height: 64px; color: var(--text); }
 
 @media (prefers-reduced-motion: reduce) {
   .blob, .qr-card, .marquee-track, .hero-title { animation: none !important; }
