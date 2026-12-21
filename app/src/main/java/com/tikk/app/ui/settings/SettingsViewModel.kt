@@ -14,6 +14,7 @@ import com.tikk.app.util.AppUpdateManager
 import com.tikk.app.util.CrashLogger
 import com.tikk.app.util.DailyNotificationWorker
 import com.tikk.app.util.UpdateCheckResult
+import com.tikk.app.util.UpdateDebugInfo
 import com.tikk.app.util.UpdateReleaseInfo
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -27,7 +28,8 @@ data class SettingsUiState(
     val statusMessage: String? = null,
     val isCheckingUpdate: Boolean = false,
     val availableUpdate: UpdateReleaseInfo? = null,
-    val downloadProgress: Float? = null
+    val downloadProgress: Float? = null,
+    val updateDebugInfo: UpdateDebugInfo? = null
 )
 
 class SettingsViewModel(application: Application) : AndroidViewModel(application) {
@@ -38,20 +40,29 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     private val isCheckingUpdate = MutableStateFlow(false)
     private val availableUpdate = MutableStateFlow<UpdateReleaseInfo?>(null)
     private val downloadProgress = MutableStateFlow<Float?>(null)
+    private val updateDebugInfo = MutableStateFlow<UpdateDebugInfo?>(null)
+
+    private data class UpdateFlags(
+        val checking: Boolean,
+        val available: UpdateReleaseInfo?,
+        val dlProg: Float?,
+        val debugInfo: UpdateDebugInfo?
+    )
 
     val uiState: StateFlow<SettingsUiState> = combine(
         preferences.settings,
         statusMessage,
-        isCheckingUpdate,
-        availableUpdate,
-        downloadProgress
-    ) { settings, msg, checking, update, dlProg ->
+        combine(isCheckingUpdate, availableUpdate, downloadProgress, updateDebugInfo) { c, a, d, dbg ->
+            UpdateFlags(c, a, d, dbg)
+        }
+    ) { settings, msg, uf ->
         SettingsUiState(
             settings = settings,
             statusMessage = msg,
-            isCheckingUpdate = checking,
-            availableUpdate = update,
-            downloadProgress = dlProg
+            isCheckingUpdate = uf.checking,
+            availableUpdate = uf.available,
+            downloadProgress = uf.dlProg,
+            updateDebugInfo = uf.debugInfo
         )
     }.stateIn(
         scope = viewModelScope,
@@ -164,9 +175,11 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         if (isCheckingUpdate.value) return
         viewModelScope.launch {
             isCheckingUpdate.value = true
-            when (val res = AppUpdateManager.checkForUpdates(app)) {
+            val res = AppUpdateManager.checkForUpdates(app)
+            updateDebugInfo.value = res.debugInfo
+            when (res) {
                 is UpdateCheckResult.UpToDate -> {
-                    statusMessage.value = "You're on the latest version (${res.currentVersion})"
+                    statusMessage.value = res.message
                 }
                 is UpdateCheckResult.UpdateAvailable -> {
                     availableUpdate.value = res.release

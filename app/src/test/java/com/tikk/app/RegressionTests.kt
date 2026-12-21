@@ -68,6 +68,7 @@ class RegressionTests {
     @Test
     fun section11_versionComparisonWorksCorrectly() {
         assertTrue(AppUpdateManager.compareVersions("1.3.0", "1.2.0") > 0)
+        assertTrue(AppUpdateManager.compareVersions("1.10.0", "1.9.0") > 0)
         assertTrue(AppUpdateManager.compareVersions("1.2.1", "1.2.0") > 0)
         assertEquals(0, AppUpdateManager.compareVersions("1.2.0", "1.2.0"))
         assertTrue(AppUpdateManager.compareVersions("1.1.9", "1.2.0") < 0)

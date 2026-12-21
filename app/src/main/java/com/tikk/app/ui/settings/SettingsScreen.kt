@@ -50,9 +50,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.tikk.app.R
 import com.tikk.app.data.preferences.BloopStyle
@@ -490,8 +492,10 @@ fun SettingsScreen(
                         }
                         Spacer(modifier = Modifier.height(10.dp))
                         val versionName = remember { AppUpdateManager.getCurrentVersionName(context) }
+                        val versionCode = remember { AppUpdateManager.getCurrentVersionCode(context) }
+                        val latestLabel = uiState.updateDebugInfo?.tag ?: "—"
                         Text(
-                            text = "Version $versionName",
+                            text = "Installed: $versionName ($versionCode) · Latest: $latestLabel",
                             style = MaterialTheme.typography.labelMedium,
                             color = colors.textSecondary,
                             modifier = Modifier.clickable {
@@ -503,6 +507,14 @@ fun SettingsScreen(
                                 }
                             }
                         )
+                        uiState.updateDebugInfo?.let { dbg ->
+                            val clipboard = LocalClipboardManager.current
+                            TextButton(onClick = {
+                                clipboard.setText(AnnotatedString(dbg.formatForClipboard()))
+                            }) {
+                                Text("Copy debug info", color = colors.accent)
+                            }
+                        }
                         if (uiState.settings.unlockedSecrets.isNotEmpty()) {
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(

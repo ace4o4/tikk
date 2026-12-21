@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
+import com.tikk.app.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -18,46 +19,124 @@ import java.security.MessageDigest
 
 data class UpdateReleaseInfo(
     val versionName: String,
+    val tagName: String,
+    val assetName: String,
     val releaseNotes: String,
     val apkUrl: String,
     val apkSizeBytes: Long,
     val expectedSha256: String?
 )
 
+data class UpdateDebugInfo(
+    val url: String,
+    val statusCode: Int?,
+    val tag: String?,
+    val assetName: String?,
+    val installedVersion: String,
+    val installedCode: Long
+) {
+    fun formatForClipboard(): String = buildString {
+        appendLine("URL: $url")
+        appendLine("HTTP Status: ${statusCode ?: "offline/timeout"}")
+        appendLine("Tag: ${tag ?: "none"}")
+        appendLine("Asset: ${assetName ?: "none"}")
+        appendLine("Installed: $installedVersion ($installedCode)")
+    }.trim()
+}
+
 sealed class UpdateCheckResult {
-    data class UpToDate(val currentVersion: String) : UpdateCheckResult()
-    data class UpdateAvailable(val release: UpdateReleaseInfo) : UpdateCheckResult()
-    data class Error(val message: String) : UpdateCheckResult()
+    abstract val debugInfo: UpdateDebugInfo
+
+    data class UpToDate(
+        val message: String,
+        override val debugInfo: UpdateDebugInfo
+    ) : UpdateCheckResult()
+
+    data class UpdateAvailable(
+        val release: UpdateReleaseInfo,
+        override val debugInfo: UpdateDebugInfo
+    ) : UpdateCheckResult()
+
+    data class Error(
+        val message: String,
+        override val debugInfo: UpdateDebugInfo
+    ) : UpdateCheckResult()
 }
 
 object AppUpdateManager {
-    private const val RELEASES_API = "https://api.github.com/repos/ace4o4/tikk/releases/latest"
+    val RELEASES_API: String
+        get() = "https://api.github.com/repos/${BuildConfig.UPDATE_REPO}/releases/latest"
 
     fun getCurrentVersionName(context: Context): String {
         return runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: BuildConfig.VERSION_NAME
+        }.getOrDefault(BuildConfig.VERSION_NAME)
+    }
+
+    @Suppress("DEPRECATION")
+    fun getCurrentVersionCode(context: Context): Long {
+        return runCatching {
             val info = context.packageManager.getPackageInfo(context.packageName, 0)
-            info.versionName ?: "1.0.0"
-        }.getOrDefault("1.0.0")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode
+            else info.versionCode.toLong()
+        }.getOrDefault(BuildConfig.VERSION_CODE.toLong())
     }
 
     suspend fun checkForUpdates(context: Context): UpdateCheckResult = withContext(Dispatchers.IO) {
         val currentVersion = getCurrentVersionName(context)
-        runCatching {
-            val conn = (URL(RELEASES_API).openConnection() as HttpURLConnection).apply {
+        val currentCode = getCurrentVersionCode(context)
+        val apiUrl = RELEASES_API
+        var statusCode: Int? = null
+        var parsedTag: String? = null
+        var parsedAssetName: String? = null
+
+        fun buildDebug() = UpdateDebugInfo(
+            url = apiUrl,
+            statusCode = statusCode,
+            tag = parsedTag,
+            assetName = parsedAssetName,
+            installedVersion = currentVersion,
+            installedCode = currentCode
+        )
+
+        try {
+            val conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 8000
                 readTimeout = 8000
                 setRequestProperty("Accept", "application/vnd.github+json")
-                setRequestProperty("User-Agent", "Tikk-Android")
+                setRequestProperty("User-Agent", "Tikk-Android/$currentVersion")
             }
-            val code = conn.responseCode
-            if (code !in 200..299) {
-                return@withContext UpdateCheckResult.Error("Could not reach update server (HTTP $code)")
+            statusCode = conn.responseCode
+
+            when (statusCode) {
+                404 -> {
+                    return@withContext UpdateCheckResult.UpToDate(
+                        message = "No updates published yet — you're on the latest version ($currentVersion)",
+                        debugInfo = buildDebug()
+                    )
+                }
+                403, 429 -> {
+                    return@withContext UpdateCheckResult.Error(
+                        message = "Too many checks, try again later.",
+                        debugInfo = buildDebug()
+                    )
+                }
+                !in 200..299 -> {
+                    return@withContext UpdateCheckResult.Error(
+                        message = "Could not check for updates right now.",
+                        debugInfo = buildDebug()
+                    )
+                }
             }
+
             val body = conn.inputStream.bufferedReader().use { it.readText() }
             val json = JSONObject(body)
-            val tag = json.optString("tag_name", "").removePrefix("v").trim()
+            val rawTag = json.optString("tag_name", "").trim()
+            parsedTag = rawTag.ifBlank { null }
+            val tag = rawTag.removePrefix("v").removePrefix("V").trim()
             val notes = json.optString("body", "")
             val assets = json.optJSONArray("assets")
+
             var apkUrl = ""
             var apkSize = 0L
             if (assets != null) {
@@ -65,32 +144,53 @@ object AppUpdateManager {
                     val asset = assets.getJSONObject(i)
                     val name = asset.optString("name", "")
                     if (name.endsWith(".apk", ignoreCase = true)) {
+                        parsedAssetName = name
                         apkUrl = asset.optString("browser_download_url", "")
                         apkSize = asset.optLong("size", 0L)
                         break
                     }
                 }
             }
-            if (tag.isBlank() || apkUrl.isBlank()) {
-                return@withContext UpdateCheckResult.UpToDate(currentVersion)
+
+            if (tag.isBlank()) {
+                return@withContext UpdateCheckResult.UpToDate(
+                    message = "You're on the latest version ($currentVersion)",
+                    debugInfo = buildDebug()
+                )
             }
+
             if (compareVersions(tag, currentVersion) > 0) {
+                if (apkUrl.isBlank()) {
+                    return@withContext UpdateCheckResult.Error(
+                        message = "This release has no APK attached.",
+                        debugInfo = buildDebug()
+                    )
+                }
                 val shaRegex = Regex("""(?i)sha-?256\s*[:=]\s*([0-9a-f]{64})""")
                 val expectedSha = shaRegex.find(notes)?.groupValues?.getOrNull(1)?.lowercase()
                 UpdateCheckResult.UpdateAvailable(
-                    UpdateReleaseInfo(
+                    release = UpdateReleaseInfo(
                         versionName = tag,
+                        tagName = rawTag,
+                        assetName = parsedAssetName ?: "Tikk-$tag.apk",
                         releaseNotes = notes.ifBlank { "Bug fixes and improvements." },
                         apkUrl = apkUrl,
                         apkSizeBytes = apkSize,
                         expectedSha256 = expectedSha
-                    )
+                    ),
+                    debugInfo = buildDebug()
                 )
             } else {
-                UpdateCheckResult.UpToDate(currentVersion)
+                UpdateCheckResult.UpToDate(
+                    message = "You're on the latest version ($currentVersion)",
+                    debugInfo = buildDebug()
+                )
             }
-        }.getOrElse {
-            UpdateCheckResult.Error("No internet connection or update check failed.")
+        } catch (_: Throwable) {
+            UpdateCheckResult.Error(
+                message = "You're offline. Check your connection and try again.",
+                debugInfo = buildDebug()
+            )
         }
     }
 
@@ -101,11 +201,11 @@ object AppUpdateManager {
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
             val dir = File(context.cacheDir, "updates").apply { mkdirs() }
-            val outFile = File(dir, "tikk-${release.versionName}.apk")
+            val outFile = File(dir, "Tikk-${release.versionName}.apk")
             val conn = (URL(release.apkUrl).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 10_000
                 readTimeout = 20_000
-                setRequestProperty("User-Agent", "Tikk-Android")
+                setRequestProperty("User-Agent", "Tikk-Android/${getCurrentVersionName(context)}")
             }
             val total = conn.contentLengthLong.takeIf { it > 0 } ?: release.apkSizeBytes
             val digest = MessageDigest.getInstance("SHA-256")
@@ -130,9 +230,21 @@ object AppUpdateManager {
                 outFile.delete()
                 error("Checksum mismatch — download rejected for safety.")
             }
+            val archived = context.packageManager.getPackageArchiveInfo(
+                outFile.absolutePath,
+                PackageManager.GET_SIGNING_CERTIFICATES
+            )
+            if (archived != null) {
+                val installedVersion = getCurrentVersionName(context)
+                val apkVersion = archived.versionName ?: release.versionName
+                if (compareVersions(apkVersion, installedVersion) <= 0) {
+                    outFile.delete()
+                    error("This APK ($apkVersion) is not newer than installed ($installedVersion).")
+                }
+            }
             if (!verifyApkSignatureMatches(context, outFile)) {
                 outFile.delete()
-                error("Signing certificate mismatch — update rejected.")
+                error("Signature mismatch — update rejected because it was signed with a different key.")
             }
             outFile
         }
@@ -190,4 +302,3 @@ object AppUpdateManager {
         return 0
     }
 }
-
