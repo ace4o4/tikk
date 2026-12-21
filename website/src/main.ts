@@ -76,7 +76,6 @@ const navBar = document.getElementById('nav-bar');
 const navWater = document.getElementById('nav-water-line');
 const navLens = document.getElementById('nav-links')?.querySelector<HTMLElement>('#nav-lens');
 const navLinks = Array.from(document.querySelectorAll<HTMLAnchorElement>('.nav-link'));
-const mobileDlBar = document.getElementById('mobile-dl-bar');
 
 const moveLensTo = (el: HTMLElement | undefined) => {
   if (!el || !navLens) return;
@@ -102,7 +101,6 @@ navLinks.forEach((link) => {
 });
 
 let lastScrollY = window.scrollY;
-const footerEl = document.querySelector('footer');
 window.addEventListener(
   'scroll',
   () => {
@@ -112,8 +110,6 @@ window.addEventListener(
     navBar?.classList.toggle('scrolled', y > 80);
     if (y > 220 && y - lastScrollY > 14) navWrap?.classList.add('hidden');
     else if (lastScrollY - y > 8 || y < 120) navWrap?.classList.remove('hidden');
-    const nearFooter = footerEl ? y + window.innerHeight >= footerEl.offsetTop + 40 : false;
-    mobileDlBar?.classList.toggle('show', y > 420 && !nearFooter);
     lastScrollY = y;
   },
   { passive: true }
@@ -438,7 +434,7 @@ if (!reducedMotion) {
   });
   gsap.utils
     .toArray<HTMLElement>(
-      '.bento-card, .story-card, .demo-phone, .days-stack, #bloop .glass, #social-proof .glass, .stepper > div, #faq .glass, #changelog-preview, footer .glass'
+      '.bento-card, .demo-phone, .days-stack, #bloop .glass, #social-proof .glass, .stepper > div, #faq .glass, #changelog-preview, footer .glass'
     )
     .forEach((el, i) => {
       gsap.from(el, {
