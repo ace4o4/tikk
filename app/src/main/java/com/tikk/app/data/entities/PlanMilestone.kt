@@ -25,3 +25,4 @@ data class PlanMilestone(
     val isDone: Boolean = false,
     val sortOrder: Int = 0
 )
+

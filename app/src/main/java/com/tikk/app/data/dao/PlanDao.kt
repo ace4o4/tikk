@@ -52,3 +52,4 @@ interface PlanDao {
     @Delete
     suspend fun deleteMilestone(milestone: PlanMilestone)
 }
+

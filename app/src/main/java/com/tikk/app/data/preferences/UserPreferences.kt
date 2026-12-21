@@ -5,6 +5,8 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -15,6 +17,27 @@ import java.time.LocalDate
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "tikk_prefs")
 
+data class ResumeSnapshot(
+    val route: String = "home",
+    val weekStartEpochDay: Long? = null,
+    val expandedDateEpochDay: Long? = null,
+    val scrollIndex: Int = 0,
+    val scrollOffset: Int = 0,
+    val draftTitle: String = "",
+    val isAddSheetOpen: Boolean = false,
+    val lastActiveMillis: Long = 0L
+)
+
+data class NotificationSettings(
+    val remindersEnabled: Boolean = true,
+    val eveningNudgeEnabled: Boolean = true,
+    val streakAtRiskEnabled: Boolean = true,
+    val morningPlanEnabled: Boolean = false,
+    val missedTasksEnabled: Boolean = true,
+    val planDeadlinesEnabled: Boolean = true,
+    val ongoingProgressEnabled: Boolean = false
+)
+
 data class AppSettings(
     val userName: String = "",
     val themeMode: ThemeMode = ThemeMode.LIGHT,
@@ -24,7 +47,9 @@ data class AppSettings(
     val soundsEnabled: Boolean = false,
     val reduceMotion: Boolean = false,
     val hasCompletedOnboarding: Boolean = false,
-    val celebratedKeys: Set<String> = emptySet()
+    val celebratedKeys: Set<String> = emptySet(),
+    val notifications: NotificationSettings = NotificationSettings(),
+    val resume: ResumeSnapshot = ResumeSnapshot()
 )
 
 class UserPreferences(private val context: Context) {
@@ -39,6 +64,25 @@ class UserPreferences(private val context: Context) {
         val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
         val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
         val CELEBRATED_KEYS = stringSetPreferencesKey("celebrated_keys")
+
+        // Notification toggles
+        val NOTIF_REMINDERS = booleanPreferencesKey("notif_reminders")
+        val NOTIF_EVENING = booleanPreferencesKey("notif_evening")
+        val NOTIF_STREAK = booleanPreferencesKey("notif_streak")
+        val NOTIF_MORNING = booleanPreferencesKey("notif_morning")
+        val NOTIF_MISSED = booleanPreferencesKey("notif_missed")
+        val NOTIF_PLANS = booleanPreferencesKey("notif_plans")
+        val NOTIF_ONGOING = booleanPreferencesKey("notif_ongoing")
+
+        // Resume snapshot
+        val RESUME_ROUTE = stringPreferencesKey("resume_route")
+        val RESUME_WEEK = longPreferencesKey("resume_week")
+        val RESUME_EXPANDED = longPreferencesKey("resume_expanded")
+        val RESUME_SCROLL_INDEX = intPreferencesKey("resume_scroll_idx")
+        val RESUME_SCROLL_OFFSET = intPreferencesKey("resume_scroll_off")
+        val RESUME_DRAFT = stringPreferencesKey("resume_draft")
+        val RESUME_SHEET_OPEN = booleanPreferencesKey("resume_sheet_open")
+        val RESUME_LAST_ACTIVE = longPreferencesKey("resume_last_active")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -53,7 +97,26 @@ class UserPreferences(private val context: Context) {
             soundsEnabled = prefs[Keys.SOUNDS_ENABLED] ?: false,
             reduceMotion = prefs[Keys.REDUCE_MOTION] ?: false,
             hasCompletedOnboarding = prefs[Keys.ONBOARDING_DONE] ?: false,
-            celebratedKeys = prefs[Keys.CELEBRATED_KEYS] ?: emptySet()
+            celebratedKeys = prefs[Keys.CELEBRATED_KEYS] ?: emptySet(),
+            notifications = NotificationSettings(
+                remindersEnabled = prefs[Keys.NOTIF_REMINDERS] ?: true,
+                eveningNudgeEnabled = prefs[Keys.NOTIF_EVENING] ?: true,
+                streakAtRiskEnabled = prefs[Keys.NOTIF_STREAK] ?: true,
+                morningPlanEnabled = prefs[Keys.NOTIF_MORNING] ?: false,
+                missedTasksEnabled = prefs[Keys.NOTIF_MISSED] ?: true,
+                planDeadlinesEnabled = prefs[Keys.NOTIF_PLANS] ?: true,
+                ongoingProgressEnabled = prefs[Keys.NOTIF_ONGOING] ?: false
+            ),
+            resume = ResumeSnapshot(
+                route = prefs[Keys.RESUME_ROUTE] ?: "home",
+                weekStartEpochDay = prefs[Keys.RESUME_WEEK],
+                expandedDateEpochDay = prefs[Keys.RESUME_EXPANDED],
+                scrollIndex = prefs[Keys.RESUME_SCROLL_INDEX] ?: 0,
+                scrollOffset = prefs[Keys.RESUME_SCROLL_OFFSET] ?: 0,
+                draftTitle = prefs[Keys.RESUME_DRAFT] ?: "",
+                isAddSheetOpen = prefs[Keys.RESUME_SHEET_OPEN] ?: false,
+                lastActiveMillis = prefs[Keys.RESUME_LAST_ACTIVE] ?: 0L
+            )
         )
     }
 
@@ -87,6 +150,44 @@ class UserPreferences(private val context: Context) {
 
     suspend fun setOnboardingCompleted(done: Boolean) {
         context.dataStore.edit { it[Keys.ONBOARDING_DONE] = done }
+    }
+
+    suspend fun setOngoingProgressEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.NOTIF_ONGOING] = enabled }
+    }
+
+    suspend fun setEveningNudgeEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.NOTIF_EVENING] = enabled }
+    }
+
+    suspend fun setStreakAtRiskEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.NOTIF_STREAK] = enabled }
+    }
+
+    suspend fun setMorningPlanEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.NOTIF_MORNING] = enabled }
+    }
+
+    suspend fun setMissedTasksEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.NOTIF_MISSED] = enabled }
+    }
+
+    suspend fun setPlanDeadlinesEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.NOTIF_PLANS] = enabled }
+    }
+
+    suspend fun saveResumeSnapshot(snapshot: ResumeSnapshot) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.RESUME_ROUTE] = snapshot.route
+            if (snapshot.weekStartEpochDay != null) prefs[Keys.RESUME_WEEK] = snapshot.weekStartEpochDay
+            if (snapshot.expandedDateEpochDay != null) prefs[Keys.RESUME_EXPANDED] = snapshot.expandedDateEpochDay
+            else prefs.remove(Keys.RESUME_EXPANDED)
+            prefs[Keys.RESUME_SCROLL_INDEX] = snapshot.scrollIndex
+            prefs[Keys.RESUME_SCROLL_OFFSET] = snapshot.scrollOffset
+            prefs[Keys.RESUME_DRAFT] = snapshot.draftTitle
+            prefs[Keys.RESUME_SHEET_OPEN] = snapshot.isAddSheetOpen
+            prefs[Keys.RESUME_LAST_ACTIVE] = System.currentTimeMillis()
+        }
     }
 
     suspend fun markCelebrated(listId: Long, date: LocalDate = LocalDate.now()) {

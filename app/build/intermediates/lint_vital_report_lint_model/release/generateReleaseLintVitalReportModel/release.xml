@@ -27,6 +27,6 @@
       applicationId="com.tikk.app"
       generatedSourceFolders="build\generated\ksp\release\java;build\generated\ksp\release\kotlin;build\generated\ap_generated_sources\release\out"
       generatedResourceFolders="build\generated\res\resValues\release"
-      desugaredMethodsFiles="C:\Users\ROG\.gradle\caches\9.7.1\transforms\e64fc8046e2f1fb0ed8885c8a9b5ce99\transformed\D8BackportedDesugaredMethods.txt">
+      desugaredMethodsFiles="C:\Users\ROG\.gradle\caches\9.7.1\transforms\23bb5efc5a33772ab3a4a3d8b661f9e5\transformed\D8BackportedDesugaredMethods.txt">
   </artifact>
 </variant>

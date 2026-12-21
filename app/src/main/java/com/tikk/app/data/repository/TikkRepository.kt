@@ -3,13 +3,18 @@ package com.tikk.app.data.repository
 import androidx.room.withTransaction
 import com.tikk.app.data.db.TikkDatabase
 import com.tikk.app.data.entities.DailyStat
+import com.tikk.app.data.entities.Plan
+import com.tikk.app.data.entities.PlanMilestone
+import com.tikk.app.data.entities.PlanWithMilestones
 import com.tikk.app.data.entities.Subtask
 import com.tikk.app.data.entities.Task
 import com.tikk.app.data.entities.TaskList
 import com.tikk.app.data.entities.TaskWithSubtasks
 import com.tikk.app.domain.ProgressCalculator
 import com.tikk.app.domain.TaskProgressInput
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
 class TikkRepository(
@@ -20,6 +25,7 @@ class TikkRepository(
     private val taskDao = db.taskDao()
     private val subtaskDao = db.subtaskDao()
     private val dailyStatDao = db.dailyStatDao()
+    private val planDao = db.planDao()
 
     fun observeLists(): Flow<List<TaskList>> = listDao.observeAll()
 
@@ -29,24 +35,24 @@ class TikkRepository(
     fun observeTaskWithSubtasks(taskId: Long): Flow<TaskWithSubtasks?> =
         taskDao.observeByIdWithSubtasks(taskId)
 
-    fun observeDailyStatsFrom(fromDate: LocalDate): Flow<List<DailyStat>> =
-        dailyStatDao.observeFrom(fromDate)
-
     fun observeAllDailyStatsDesc(): Flow<List<DailyStat>> =
         dailyStatDao.observeAllDesc()
 
     fun observeTotalCompletedCount(): Flow<Int> =
         taskDao.observeTotalCompletedCount()
 
-    suspend fun ensureDefaultLists() {
+    fun observeAllPlansWithMilestones(): Flow<List<PlanWithMilestones>> =
+        planDao.observeAllPlansWithMilestones()
+
+    suspend fun ensureDefaultLists() = withContext(Dispatchers.IO) {
         val existing = listDao.getAll()
         if (existing.isEmpty()) {
             listDao.insert(
                 TaskList(
                     id = TikkDatabase.TODAY_LIST_ID,
                     name = "Today",
-                    emoji = "☀️",
-                    colorHex = "#A55EFF",
+                    emoji = "sun",
+                    colorHex = "#5B7CFF",
                     sortOrder = 0
                 )
             )
@@ -54,8 +60,8 @@ class TikkRepository(
                 TaskList(
                     id = TikkDatabase.PERSONAL_LIST_ID,
                     name = "Personal",
-                    emoji = "🏠",
-                    colorHex = "#2ECC71",
+                    emoji = "home",
+                    colorHex = "#5B7CFF",
                     sortOrder = 1
                 )
             )
@@ -69,8 +75,10 @@ class TikkRepository(
         dueDate: LocalDate? = null,
         reminderAt: Long? = null,
         priority: Int = 0,
-        subtaskTitles: List<String> = emptyList()
-    ): Long {
+        subtaskTitles: List<String> = emptyList(),
+        planId: Long? = null,
+        milestoneId: Long? = null
+    ): Long = withContext(Dispatchers.IO) {
         val trimmedTitle = title.trim()
         require(trimmedTitle.isNotEmpty()) { "Task title cannot be empty" }
 
@@ -84,7 +92,9 @@ class TikkRepository(
                     dueDate = dueDate,
                     reminderAt = reminderAt,
                     priority = priority,
-                    sortOrder = nextOrder
+                    sortOrder = nextOrder,
+                    planId = planId,
+                    milestoneId = milestoneId
                 )
             )
             subtaskTitles
@@ -103,36 +113,43 @@ class TikkRepository(
             insertedId
         }
         recordTodaySnapshot()
-        return taskId
+        taskId
     }
 
-    suspend fun updateTask(task: Task) {
+    suspend fun updateTask(task: Task) = withContext(Dispatchers.IO) {
         taskDao.update(task)
         recordTodaySnapshot()
     }
 
-    suspend fun toggleTaskDone(taskId: Long, isDone: Boolean) {
+    suspend fun toggleTaskDone(taskId: Long, isDone: Boolean) = withContext(Dispatchers.IO) {
         db.withTransaction {
             val current = taskDao.getById(taskId) ?: return@withTransaction
             val now = if (isDone) System.currentTimeMillis() else null
             taskDao.update(current.copy(isDone = isDone, completedAt = now))
-            // Per PRD Section 4: If parent is ticked manually -> all subtasks become done (or undone when unticked)
             val subtasks = subtaskDao.getForTask(taskId)
             if (subtasks.isNotEmpty()) {
                 subtaskDao.setAllDoneForTask(taskId, isDone)
+            }
+            // If task is linked to a Plan milestone and ticked done, mark milestone done
+            if (isDone && current.milestoneId != null) {
+                val milestone = planDao.getMilestoneById(current.milestoneId)
+                if (milestone != null && !milestone.isDone) {
+                    planDao.updateMilestone(milestone.copy(isDone = true))
+                    checkPlanAchieved(milestone.planId)
+                }
             }
         }
         recordTodaySnapshot()
     }
 
-    suspend fun deleteTask(taskId: Long): TaskWithSubtasks? {
-        val existing = taskDao.getByIdWithSubtasks(taskId) ?: return null
+    suspend fun deleteTask(taskId: Long): TaskWithSubtasks? = withContext(Dispatchers.IO) {
+        val existing = taskDao.getByIdWithSubtasks(taskId) ?: return@withContext null
         taskDao.deleteById(taskId)
         recordTodaySnapshot()
-        return existing
+        existing
     }
 
-    suspend fun restoreTask(snapshot: TaskWithSubtasks) {
+    suspend fun restoreTask(snapshot: TaskWithSubtasks) = withContext(Dispatchers.IO) {
         db.withTransaction {
             taskDao.insert(snapshot.task)
             if (snapshot.subtasks.isNotEmpty()) {
@@ -142,7 +159,7 @@ class TikkRepository(
         recordTodaySnapshot()
     }
 
-    suspend fun reorderTasks(orderedTaskIds: List<Long>) {
+    suspend fun reorderTasks(orderedTaskIds: List<Long>) = withContext(Dispatchers.IO) {
         db.withTransaction {
             val all = taskDao.getAllWithSubtasks().associateBy { it.task.id }
             val updated = orderedTaskIds.mapIndexedNotNull { index, id ->
@@ -154,20 +171,45 @@ class TikkRepository(
         }
     }
 
-    suspend fun addSubtask(taskId: Long, title: String) {
+    suspend fun moveAllTasksToToday(fromDates: List<LocalDate>, today: LocalDate = LocalDate.now()) =
+        withContext(Dispatchers.IO) {
+            db.withTransaction {
+                val all = taskDao.getAllWithSubtasks()
+                val toMove = all
+                    .map { it.task }
+                    .filter { !it.isDone && it.dueDate != null && it.dueDate in fromDates }
+                    .map { it.copy(dueDate = today) }
+                if (toMove.isNotEmpty()) {
+                    taskDao.updateAll(toMove)
+                }
+            }
+            recordTodaySnapshot(today)
+        }
+
+    suspend fun moveRemainingTodayToTomorrow(today: LocalDate = LocalDate.now()) =
+        withContext(Dispatchers.IO) {
+            db.withTransaction {
+                val tomorrow = today.plusDays(1)
+                val all = taskDao.getAllWithSubtasks()
+                val toMove = all
+                    .map { it.task }
+                    .filter { !it.isDone && (it.dueDate == today || (it.dueDate == null && it.listId == TikkDatabase.TODAY_LIST_ID)) }
+                    .map { it.copy(dueDate = tomorrow) }
+                if (toMove.isNotEmpty()) {
+                    taskDao.updateAll(toMove)
+                }
+            }
+            recordTodaySnapshot(today)
+        }
+
+    suspend fun addSubtask(taskId: Long, title: String) = withContext(Dispatchers.IO) {
         val trimmed = title.trim()
-        if (trimmed.isEmpty()) return
+        if (trimmed.isEmpty()) return@withContext
         db.withTransaction {
             val nextOrder = (subtaskDao.getMaxSortOrder(taskId) ?: -1) + 1
             subtaskDao.insert(
-                Subtask(
-                    taskId = taskId,
-                    title = trimmed,
-                    isDone = false,
-                    sortOrder = nextOrder
-                )
+                Subtask(taskId = taskId, title = trimmed, isDone = false, sortOrder = nextOrder)
             )
-            // Adding an undone subtask un-completes the parent if it was marked done
             val parent = taskDao.getById(taskId)
             if (parent != null && parent.isDone) {
                 taskDao.update(parent.copy(isDone = false, completedAt = null))
@@ -176,7 +218,7 @@ class TikkRepository(
         recordTodaySnapshot()
     }
 
-    suspend fun toggleSubtask(subtask: Subtask) {
+    suspend fun toggleSubtask(subtask: Subtask) = withContext(Dispatchers.IO) {
         db.withTransaction {
             val newDone = !subtask.isDone
             subtaskDao.update(subtask.copy(isDone = newDone))
@@ -192,7 +234,7 @@ class TikkRepository(
         recordTodaySnapshot()
     }
 
-    suspend fun deleteSubtask(subtask: Subtask) {
+    suspend fun deleteSubtask(subtask: Subtask) = withContext(Dispatchers.IO) {
         db.withTransaction {
             subtaskDao.delete(subtask)
             val remaining = subtaskDao.getForTask(subtask.taskId)
@@ -212,54 +254,130 @@ class TikkRepository(
         recordTodaySnapshot()
     }
 
-    suspend fun clearCompleted(listId: Long) {
-        if (listId == TikkDatabase.TODAY_LIST_ID) {
-            taskDao.deleteCompletedInToday(TikkDatabase.TODAY_LIST_ID, LocalDate.now())
-        } else {
-            taskDao.deleteCompletedInList(listId)
+    // Plans & Milestones
+    suspend fun addPlan(
+        title: String,
+        iconKey: String,
+        colorHex: String,
+        targetDate: LocalDate?,
+        notes: String?,
+        milestones: List<String>
+    ): Long = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            val planId = planDao.insertPlan(
+                Plan(
+                    title = title.trim(),
+                    iconKey = iconKey,
+                    colorHex = colorHex,
+                    targetDate = targetDate,
+                    notes = notes?.trim()?.takeIf { it.isNotEmpty() }
+                )
+            )
+            milestones.map { it.trim() }.filter { it.isNotEmpty() }.forEachIndexed { idx, m ->
+                planDao.insertMilestone(
+                    PlanMilestone(planId = planId, title = m, isDone = false, sortOrder = idx)
+                )
+            }
+            planId
         }
-        recordTodaySnapshot()
     }
 
-    suspend fun addList(name: String, emoji: String, colorHex: String): Long {
-        val nextOrder = (listDao.getMaxSortOrder() ?: 0) + 1
-        return listDao.insert(
-            TaskList(
-                name = name.trim(),
-                emoji = emoji.ifBlank { "📝" },
-                colorHex = colorHex,
-                sortOrder = nextOrder
-            )
+    suspend fun addMilestone(planId: Long, title: String) = withContext(Dispatchers.IO) {
+        val trimmed = title.trim()
+        if (trimmed.isEmpty()) return@withContext
+        db.withTransaction {
+            val next = (planDao.getMaxMilestoneOrder(planId) ?: -1) + 1
+            planDao.insertMilestone(PlanMilestone(planId = planId, title = trimmed, sortOrder = next))
+            val plan = planDao.getPlanById(planId)
+            if (plan != null && plan.isAchieved) {
+                planDao.updatePlan(plan.copy(isAchieved = false, achievedAt = null))
+            }
+        }
+    }
+
+    suspend fun toggleMilestone(milestone: PlanMilestone): Boolean = withContext(Dispatchers.IO) {
+        var achievedPlanNow = false
+        db.withTransaction {
+            planDao.updateMilestone(milestone.copy(isDone = !milestone.isDone))
+            achievedPlanNow = checkPlanAchieved(milestone.planId)
+        }
+        achievedPlanNow
+    }
+
+    private suspend fun checkPlanAchieved(planId: Long): Boolean {
+        val plan = planDao.getPlanById(planId) ?: return false
+        val milestones = planDao.getMilestonesForPlan(planId)
+        val allDone = milestones.isNotEmpty() && milestones.all { it.isDone }
+        if (allDone && !plan.isAchieved) {
+            planDao.updatePlan(plan.copy(isAchieved = true, achievedAt = System.currentTimeMillis()))
+            return true
+        } else if (!allDone && plan.isAchieved) {
+            planDao.updatePlan(plan.copy(isAchieved = false, achievedAt = null))
+        }
+        return false
+    }
+
+    suspend fun deletePlan(plan: Plan) = withContext(Dispatchers.IO) {
+        planDao.deletePlan(plan)
+    }
+
+    suspend fun scheduleMilestoneToDate(milestone: PlanMilestone, date: LocalDate) {
+        addTask(
+            listId = TikkDatabase.TODAY_LIST_ID,
+            title = milestone.title,
+            dueDate = date,
+            planId = milestone.planId,
+            milestoneId = milestone.id
         )
     }
 
-    suspend fun updateList(list: TaskList) {
+    suspend fun getAllPlansWithMilestones(): List<PlanWithMilestones> =
+        withContext(Dispatchers.IO) { planDao.getAllPlansWithMilestones() }
+
+    suspend fun addList(name: String, iconKey: String, colorHex: String): Long =
+        withContext(Dispatchers.IO) {
+            val nextOrder = (listDao.getMaxSortOrder() ?: 0) + 1
+            listDao.insert(
+                TaskList(
+                    name = name.trim(),
+                    emoji = iconKey.ifBlank { "folder" },
+                    colorHex = colorHex,
+                    sortOrder = nextOrder
+                )
+            )
+        }
+
+    suspend fun updateList(list: TaskList) = withContext(Dispatchers.IO) {
         listDao.update(list)
     }
 
-    suspend fun deleteList(list: TaskList) {
-        if (list.id == TikkDatabase.TODAY_LIST_ID) return
+    suspend fun deleteList(list: TaskList) = withContext(Dispatchers.IO) {
+        if (list.id == TikkDatabase.TODAY_LIST_ID) return@withContext
         listDao.delete(list)
         recordTodaySnapshot()
     }
 
     suspend fun getPendingReminders(now: Long): List<Task> =
-        taskDao.getPendingReminders(now)
+        withContext(Dispatchers.IO) { taskDao.getPendingReminders(now) }
 
-    suspend fun getTaskById(taskId: Long): Task? = taskDao.getById(taskId)
+    suspend fun getTaskById(taskId: Long): Task? =
+        withContext(Dispatchers.IO) { taskDao.getById(taskId) }
 
-    suspend fun getAllLists(): List<TaskList> = listDao.getAll()
+    suspend fun getAllLists(): List<TaskList> =
+        withContext(Dispatchers.IO) { listDao.getAll() }
 
-    suspend fun getAllTasksWithSubtasks(): List<TaskWithSubtasks> = taskDao.getAllWithSubtasks()
+    suspend fun getAllTasksWithSubtasks(): List<TaskWithSubtasks> =
+        withContext(Dispatchers.IO) { taskDao.getAllWithSubtasks() }
 
-    suspend fun getAllDailyStats(): List<DailyStat> = dailyStatDao.getAll()
+    suspend fun getAllDailyStats(): List<DailyStat> =
+        withContext(Dispatchers.IO) { dailyStatDao.getAll() }
 
     suspend fun replaceAllData(
         lists: List<TaskList>,
         tasks: List<Task>,
         subtasks: List<Subtask>,
         stats: List<DailyStat>
-    ) {
+    ) = withContext(Dispatchers.IO) {
         db.withTransaction {
             subtaskDao.deleteAll()
             taskDao.deleteAll()
@@ -275,7 +393,7 @@ class TikkRepository(
         recordTodaySnapshot()
     }
 
-    suspend fun recordTodaySnapshot(today: LocalDate = LocalDate.now()) {
+    suspend fun recordTodaySnapshot(today: LocalDate = LocalDate.now()) = withContext(Dispatchers.IO) {
         val all = taskDao.getAllWithSubtasks()
         val inputs = all.map {
             TaskProgressInput(
@@ -301,4 +419,3 @@ class TikkRepository(
         )
     }
 }
-

@@ -1,15 +1,27 @@
 package com.tikk.app.ui.mascot
 
+import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,7 +31,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -49,6 +66,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.tikk.app.R
+import com.tikk.app.ui.icons.AppIcons
+import com.tikk.app.ui.icons.TikkIcon
+import com.tikk.app.ui.theme.LocalTikkColors
+import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -60,6 +81,7 @@ fun Bloop(
     size: Dp,
     modifier: Modifier = Modifier,
     showSpeech: Boolean = true,
+    @DrawableRes speechIconRes: Int? = AppIcons.Sparkle,
     reduceMotionOverride: Boolean = false,
     progressPercentage: Int? = null,
     onTap: (() -> Unit)? = null
@@ -67,9 +89,9 @@ fun Bloop(
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
     val tapPhrases = stringArrayResource(R.array.bloop_tap_phrases)
 
-    // Respect system "Remove animations" (ANIMATOR_DURATION_SCALE == 0)
     val systemAnimatorScale = remember(context) {
         runCatching {
             Settings.Global.getFloat(
@@ -80,8 +102,46 @@ fun Bloop(
         }.getOrDefault(1f)
     }
 
-    LaunchedEffect(reduceMotionOverride, systemAnimatorScale) {
-        controller.reduceMotion = reduceMotionOverride || systemAnimatorScale == 0f
+    val isBatterySaver = remember(context) {
+        runCatching {
+            (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isPowerSaveMode == true
+        }.getOrDefault(false)
+    }
+
+    val effectiveReduceMotion = reduceMotionOverride || systemAnimatorScale == 0f || isBatterySaver
+
+    LaunchedEffect(effectiveReduceMotion) {
+        controller.reduceMotion = effectiveReduceMotion
+    }
+
+    // Device tilt via rotation-vector sensor (max +/-4 dp equivalent, disabled in reduceMotion / battery saver)
+    var tiltX by remember { mutableFloatStateOf(0f) }
+    var tiltY by remember { mutableFloatStateOf(0f) }
+
+    DisposableEffect(context, effectiveReduceMotion) {
+        if (effectiveReduceMotion) {
+            tiltX = 0f
+            tiltY = 0f
+            onDispose { }
+        } else {
+            val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+            val sensor = sensorManager?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+            val listener = object : SensorEventListener {
+                override fun onSensorChanged(event: SensorEvent) {
+                    val rawX = (event.values.getOrNull(1) ?: 0f).coerceIn(-0.4f, 0.4f) / 0.4f
+                    val rawY = (event.values.getOrNull(0) ?: 0f).coerceIn(-0.4f, 0.4f) / 0.4f
+                    tiltX = tiltX * 0.85f + rawX * 0.15f
+                    tiltY = tiltY * 0.85f + rawY * 0.15f
+                }
+                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+            }
+            if (sensor != null) {
+                sensorManager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
+            }
+            onDispose {
+                sensorManager?.unregisterListener(listener)
+            }
+        }
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -99,11 +159,22 @@ fun Bloop(
         }
     }
 
-    // Pre-allocated paths & point buffers (zero allocations in draw loop)
+    // Pre-allocated shader & path buffers (zero allocations in draw loop)
+    val runtimeShader = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            BloopShader.createRuntimeShader()
+        } else {
+            null
+        }
+    }
     val bodyPath = remember { Path() }
     val auxPath = remember { Path() }
     val wobbleX = remember { FloatArray(10) }
     val wobbleY = remember { FloatArray(10) }
+
+    // Touch ripple state
+    val rippleProgress = remember { Animatable(0f) }
+    var rippleOrigin by remember { mutableStateOf(Offset.Zero) }
 
     val moodDesc = BloopMoods.accessibilityMoodLabel(controller.currentMood)
     val fullDesc = if (progressPercentage != null) {
@@ -124,18 +195,30 @@ fun Bloop(
             ) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    color = LocalTikkColors.current.surfaceFlat,
                     tonalElevation = 2.dp,
                     modifier = Modifier
                         .padding(bottom = 6.dp)
                         .semantics { liveRegion = LiveRegionMode.Polite }
                 ) {
-                    Text(
-                        text = controller.speechText.orEmpty(),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (speechIconRes != null) {
+                            TikkIcon(
+                                resId = speechIconRes,
+                                modifier = Modifier.size(14.dp),
+                                tint = LocalTikkColors.current.accent
+                            )
+                        }
+                        Text(
+                            text = controller.speechText.orEmpty(),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = LocalTikkColors.current.textPrimary
+                        )
+                    }
                 }
             }
         }
@@ -146,9 +229,15 @@ fun Bloop(
                 .semantics { contentDescription = fullDesc }
                 .pointerInput(controller) {
                     detectTapGestures(
-                        onTap = {
+                        onTap = { tapOffset ->
                             if (!controller.reduceMotion) {
                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                rippleOrigin = tapOffset
+                                scope.launch {
+                                    rippleProgress.snapTo(0.01f)
+                                    rippleProgress.animateTo(1f, tween(450))
+                                    rippleProgress.snapTo(0f)
+                                }
                             }
                             controller.react(BloopReaction.TouchWobble)
                             if (tapPhrases.isNotEmpty()) {
@@ -178,11 +267,27 @@ fun Bloop(
                     mood = controller.currentMood,
                     wobblePhase = if (controller.reduceMotion) 0f else controller.wobblePhase,
                     enableWobble = !controller.reduceMotion,
+                    tiltX = if (controller.reduceMotion) 0f else tiltX,
+                    tiltY = if (controller.reduceMotion) 0f else tiltY,
+                    runtimeShader = runtimeShader,
                     bodyPath = bodyPath,
                     auxPath = auxPath,
                     wobbleX = wobbleX,
                     wobbleY = wobbleY
                 )
+
+                // Touch ripple rings across body
+                val rp = rippleProgress.value
+                if (rp > 0.01f) {
+                    val r = rp * this.size.minDimension * 0.45f
+                    drawCircle(
+                        color = Color.White.copy(alpha = (1f - rp) * 0.45f),
+                        radius = r,
+                        center = rippleOrigin,
+                        style = Stroke(width = 2.dp.toPx())
+                    )
+                }
+
                 if (!controller.reduceMotion) {
                     controller.particles.draw(this)
                 }
@@ -192,13 +297,16 @@ fun Bloop(
 }
 
 /**
- * Pure Canvas renderer for Bloop, shared between live Compose UI and Glance widget bitmap pre-rendering.
+ * Pure Canvas renderer for Bloop (AGSL RuntimeShader on Android 13+, layered gradient fallback on 8-12).
  */
 fun DrawScope.drawBloop(
     pose: BloopPose,
     mood: BloopMood,
     wobblePhase: Float = 0f,
     enableWobble: Boolean = false,
+    tiltX: Float = 0f,
+    tiltY: Float = 0f,
+    runtimeShader: android.graphics.RuntimeShader? = null,
     bodyPath: Path = Path(),
     auxPath: Path = Path(),
     wobbleX: FloatArray = FloatArray(10),
@@ -218,7 +326,7 @@ fun DrawScope.drawBloop(
     val limbMid = BloopColors.darken(mid, 0.10f)
     val limbShadow = BloopColors.darken(shadow, 0.12f)
 
-    // 1. Contact shadow (under feet)
+    // 1. Contact shadow
     val shadowY = canvasH * 0.52f + H * 0.54f
     val shadowScale = (1f - (-pose.bodyOffsetY * 1.5f).coerceAtLeast(0f)).coerceIn(0.45f, 1f)
     drawOval(
@@ -227,12 +335,10 @@ fun DrawScope.drawBloop(
         size = Size(bodyW * 0.84f * shadowScale, H * 0.09f)
     )
 
-    // Rotate + tilt + scale body space
     rotate(degrees = pose.bodyTilt + pose.bodyRotation, pivot = Offset(cx, baseCenterY)) {
         scale(scaleX = pose.bodyScaleX, scaleY = pose.bodyScaleY, pivot = Offset(cx, baseCenterY)) {
             val topY = baseCenterY - H * 0.5f
 
-            // Night outer glow
             if (pose.glow > 0.02f) {
                 drawCircle(
                     brush = Brush.radialGradient(
@@ -248,7 +354,7 @@ fun DrawScope.drawBloop(
                 )
             }
 
-            // 2. Back foot (left foot)
+            // 2. Back foot
             drawFoot(
                 cx = cx - bodyW * 0.23f,
                 cy = topY + H * 0.93f,
@@ -259,7 +365,7 @@ fun DrawScope.drawBloop(
                 shadow = limbShadow
             )
 
-            // 3. Back arm (left arm)
+            // 3. Back arm
             drawArm(
                 shoulderX = cx - bodyW * 0.44f,
                 shoulderY = topY + H * 0.55f,
@@ -272,7 +378,7 @@ fun DrawScope.drawBloop(
                 shadow = limbShadow
             )
 
-            // 4. Body (soft egg/bean shape, widest at ~60% from top, slightly flatter bottom)
+            // 4. Body (soft-body blob outline)
             buildBloopBodyPath(
                 path = bodyPath,
                 cx = cx,
@@ -285,42 +391,73 @@ fun DrawScope.drawBloop(
                 ptsY = wobbleY
             )
 
-            // Base radial gradient (offset upper-left)
-            drawPath(
-                path = bodyPath,
-                brush = Brush.radialGradient(
-                    colors = listOf(highlight, mid, shadow),
-                    center = Offset(cx - bodyW * 0.18f, topY + H * 0.25f),
-                    radius = H * 0.85f
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && runtimeShader != null) {
+                val shaderBrush = BloopShader.updateAndGetBrush(
+                    shader = runtimeShader,
+                    width = canvasW,
+                    height = canvasH,
+                    centerX = cx,
+                    centerY = baseCenterY,
+                    radius = H * 0.52f,
+                    timeSec = wobblePhase,
+                    tiltX = tiltX,
+                    tiltY = tiltY,
+                    slosh = (pose.bodyTilt / 15f).coerceIn(-1f, 1f),
+                    nightTint = pose.colourTint,
+                    highlight = highlight,
+                    mid = mid,
+                    shadow = shadow,
+                    rim = BloopColors.rimLight
                 )
-            )
+                drawPath(path = bodyPath, brush = shaderBrush)
+            } else {
+                // Android 8-12 layered fallback
+                drawPath(
+                    path = bodyPath,
+                    brush = Brush.radialGradient(
+                        colors = listOf(highlight, mid, shadow),
+                        center = Offset(cx - bodyW * 0.18f + tiltX * 4f, topY + H * 0.25f + tiltY * 4f),
+                        radius = H * 0.85f
+                    )
+                )
+                // Glossy upper-left specular highlight
+                drawOval(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color.White.copy(alpha = 0.80f), Color.Transparent),
+                        center = Offset(cx - bodyW * 0.18f - tiltX * 4f, topY + H * 0.19f - tiltY * 4f),
+                        radius = bodyW * 0.24f
+                    ),
+                    topLeft = Offset(cx - bodyW * 0.34f - tiltX * 4f, topY + H * 0.08f - tiltY * 4f),
+                    size = Size(bodyW * 0.36f, H * 0.20f)
+                )
+                // Secondary bottom-right specular highlight
+                drawOval(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color.White.copy(alpha = 0.32f), Color.Transparent),
+                        center = Offset(cx + bodyW * 0.20f, topY + H * 0.78f),
+                        radius = bodyW * 0.16f
+                    ),
+                    topLeft = Offset(cx + bodyW * 0.06f, topY + H * 0.68f),
+                    size = Size(bodyW * 0.26f, H * 0.16f)
+                )
+            }
 
-            // Soft top inner highlight
-            drawOval(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color.White.copy(alpha = 0.35f), Color.Transparent),
-                    center = Offset(cx - bodyW * 0.14f, topY + H * 0.22f),
-                    radius = bodyW * 0.38f
-                ),
-                topLeft = Offset(cx - bodyW * 0.38f, topY + H * 0.04f),
-                size = Size(bodyW * 0.65f, H * 0.36f)
-            )
-
-            // Bottom soft occlusion
-            drawOval(
-                brush = Brush.verticalGradient(
-                    colors = listOf(Color.Transparent, shadow.copy(alpha = 0.35f))
-                ),
-                topLeft = Offset(cx - bodyW * 0.40f, topY + H * 0.68f),
-                size = Size(bodyW * 0.80f, H * 0.28f)
-            )
-
-            // Rim light
+            // Fresnel rim light
             drawPath(
                 path = bodyPath,
                 color = BloopColors.rimLight,
-                style = Stroke(width = (H * 0.016f).coerceAtLeast(1f))
+                style = Stroke(width = (H * 0.018f).coerceAtLeast(1f))
             )
+
+            // HappyPop metaball droplet split at top
+            if (pose.bodyOffsetY < -0.04f) {
+                val dropR = H * 0.065f
+                drawCircle(
+                    color = highlight,
+                    radius = dropR,
+                    center = Offset(cx, topY - H * 0.08f)
+                )
+            }
 
             // 5. Blush
             val eyeSpacing = bodyW * 0.34f
@@ -369,7 +506,7 @@ fun DrawScope.drawBloop(
                 style = Stroke(width = smileStroke, cap = StrokeCap.Round, join = StrokeJoin.Round)
             )
 
-            // 8. Front foot (right foot)
+            // 8. Front foot
             drawFoot(
                 cx = cx + bodyW * 0.23f,
                 cy = topY + H * 0.93f,
@@ -380,7 +517,7 @@ fun DrawScope.drawBloop(
                 shadow = limbShadow
             )
 
-            // 9. Front arm (right arm)
+            // 9. Front arm
             val rightShoulderX = cx + bodyW * 0.44f
             val rightShoulderY = topY + H * 0.55f
             drawArm(
@@ -417,35 +554,28 @@ private fun buildBloopBodyPath(
     ptsX: FloatArray,
     ptsY: FloatArray
 ) {
-    // 10 control points around Bloop's egg/bean silhouette (widest at 60% down, flatter bottom)
     val count = 10
     val rx = bodyW * 0.5f
     val ry = bodyH * 0.5f
     val cy = topY + ry
-    val amp = if (enableWobble) bodyH * 0.014f else 0f
+    val amp = if (enableWobble) bodyH * 0.015f else 0f
 
     for (i in 0 until count) {
         val theta = (i.toFloat() / count) * 2f * PI.toFloat() - PI.toFloat() / 2f
         val sinT = sin(theta)
         val cosT = cos(theta)
-        // Egg/bean shaping: narrower top, wider at ~60% height, flatter bottom
         val widthFactor = when {
             sinT < 0f -> 0.90f + 0.10f * (1f + sinT)
             sinT < 0.55f -> 1.04f
             else -> 0.92f
         }
         val heightFactor = if (sinT > 0.65f) 0.94f else 1.0f
-        val wOff = if (enableWobble) {
-            amp * sin(wobblePhase * 1.3f + i * 1.1f)
-        } else {
-            0f
-        }
+        val wOff = if (enableWobble) amp * sin(wobblePhase * 1.4f + i * 1.1f) else 0f
         ptsX[i] = cx + cosT * rx * widthFactor + cosT * wOff
         ptsY[i] = cy + sinT * ry * heightFactor + sinT * wOff
     }
 
     path.reset()
-    // Smooth closed quadratic midpoint spline
     val startMidX = (ptsX[count - 1] + ptsX[0]) * 0.5f
     val startMidY = (ptsY[count - 1] + ptsY[0]) * 0.5f
     path.moveTo(startMidX, startMidY)
@@ -518,7 +648,6 @@ private fun DrawScope.drawEye(
 ) {
     val strokeW = (w * 0.24f).coerceAtLeast(1.4f)
     if (eyeShape >= 0.5f) {
-        // Happy ^ ^ arc
         auxPath.reset()
         auxPath.moveTo(cx - w * 0.65f, cy + h * 0.15f)
         auxPath.quadraticTo(cx, cy - h * 0.45f, cx + w * 0.65f, cy + h * 0.15f)
@@ -531,7 +660,6 @@ private fun DrawScope.drawEye(
     }
 
     if (eyeOpen <= 0.12f) {
-        // Closed curved line
         auxPath.reset()
         auxPath.moveTo(cx - w * 0.6f, cy)
         auxPath.quadraticTo(cx, cy + h * 0.18f, cx + w * 0.6f, cy)
@@ -549,7 +677,6 @@ private fun DrawScope.drawEye(
         topLeft = Offset(cx - w * 0.5f, cy - currentH * 0.5f),
         size = Size(w, currentH)
     )
-    // White highlight at upper-left (~30% of eye width)
     val hlRadius = w * 0.18f
     drawCircle(
         color = BloopColors.eyeHighlight,
@@ -565,7 +692,6 @@ private fun DrawScope.drawNightcapAndMoon(
     H: Float,
     auxPath: Path
 ) {
-    // Soft blue nightcap + white pompom
     auxPath.reset()
     auxPath.moveTo(cx - bodyW * 0.26f, topY + H * 0.08f)
     auxPath.quadraticTo(cx - bodyW * 0.02f, topY - H * 0.18f, cx + bodyW * 0.32f, topY + H * 0.02f)
@@ -578,7 +704,6 @@ private fun DrawScope.drawNightcapAndMoon(
         center = Offset(cx + bodyW * 0.33f, topY + H * 0.02f)
     )
 
-    // Tiny crescent moon to upper-left
     val moonCx = cx - bodyW * 0.52f
     val moonCy = topY - H * 0.02f
     val moonR = H * 0.075f
@@ -634,4 +759,3 @@ private fun DrawScope.drawSweatDrop(
     auxPath.close()
     drawPath(auxPath, color = BloopColors.sweatBlue)
 }
-

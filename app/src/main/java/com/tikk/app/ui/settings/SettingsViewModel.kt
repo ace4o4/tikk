@@ -9,6 +9,8 @@ import com.tikk.app.TikkApplication
 import com.tikk.app.data.preferences.AppSettings
 import com.tikk.app.ui.theme.ThemeMode
 import com.tikk.app.util.BackupManager
+import com.tikk.app.util.CrashLogger
+import com.tikk.app.util.DailyNotificationWorker
 import com.tikk.app.widget.TikkWidgetUpdater
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -65,6 +67,55 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
     fun setReduceMotion(enabled: Boolean) {
         viewModelScope.launch { preferences.setReduceMotion(enabled) }
+    }
+
+    fun setOngoingProgressEnabled(enabled: Boolean) {
+        viewModelScope.launch { preferences.setOngoingProgressEnabled(enabled) }
+    }
+
+    fun setEveningNudgeEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setEveningNudgeEnabled(enabled)
+            DailyNotificationWorker.schedule(app)
+        }
+    }
+
+    fun setStreakAtRiskEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setStreakAtRiskEnabled(enabled)
+            DailyNotificationWorker.schedule(app)
+        }
+    }
+
+    fun setMorningPlanEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setMorningPlanEnabled(enabled)
+            DailyNotificationWorker.schedule(app)
+        }
+    }
+
+    fun setMissedTasksEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setMissedTasksEnabled(enabled)
+            DailyNotificationWorker.schedule(app)
+        }
+    }
+
+    fun setPlanDeadlinesEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setPlanDeadlinesEnabled(enabled)
+            DailyNotificationWorker.schedule(app)
+        }
+    }
+
+    fun exportCrashLog(uri: Uri) {
+        viewModelScope.launch {
+            val result = CrashLogger.exportToUri(app, uri)
+            statusMessage.value = result.fold(
+                onSuccess = { "Crash log exported" },
+                onFailure = { err -> "Export failed: ${err.localizedMessage}" }
+            )
+        }
     }
 
     fun exportBackup(uri: Uri) {

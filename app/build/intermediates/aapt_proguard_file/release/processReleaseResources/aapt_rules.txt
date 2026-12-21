@@ -23,5 +23,6 @@
 -keep class com.tikk.app.MainActivity { <init>(); }
 -keep class com.tikk.app.TikkApplication { <init>(); }
 -keep class com.tikk.app.util.BootReceiver { <init>(); }
+-keep class com.tikk.app.util.NotificationActionReceiver { <init>(); }
 -keep class com.tikk.app.util.ReminderReceiver { <init>(); }
 -keep class com.tikk.app.widget.TikkWidgetReceiver { <init>(); }

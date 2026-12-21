@@ -66,7 +66,7 @@ public final class TaskDao_Impl implements TaskDao {
       @Override
       @NonNull
       protected String createQuery() {
-        return "INSERT OR REPLACE INTO `tasks` (`id`,`listId`,`title`,`notes`,`isDone`,`completedAt`,`dueDate`,`reminderAt`,`priority`,`sortOrder`,`createdAt`) VALUES (nullif(?, 0),?,?,?,?,?,?,?,?,?,?)";
+        return "INSERT OR REPLACE INTO `tasks` (`id`,`listId`,`title`,`notes`,`isDone`,`completedAt`,`dueDate`,`reminderAt`,`priority`,`sortOrder`,`createdAt`,`planId`,`milestoneId`) VALUES (nullif(?, 0),?,?,?,?,?,?,?,?,?,?,?,?)";
       }
 
       @Override
@@ -101,6 +101,16 @@ public final class TaskDao_Impl implements TaskDao {
         statement.bindLong(9, entity.getPriority());
         statement.bindLong(10, entity.getSortOrder());
         statement.bindLong(11, entity.getCreatedAt());
+        if (entity.getPlanId() == null) {
+          statement.bindNull(12);
+        } else {
+          statement.bindLong(12, entity.getPlanId());
+        }
+        if (entity.getMilestoneId() == null) {
+          statement.bindNull(13);
+        } else {
+          statement.bindLong(13, entity.getMilestoneId());
+        }
       }
     };
     this.__deletionAdapterOfTask = new EntityDeletionOrUpdateAdapter<Task>(__db) {
@@ -120,7 +130,7 @@ public final class TaskDao_Impl implements TaskDao {
       @Override
       @NonNull
       protected String createQuery() {
-        return "UPDATE OR ABORT `tasks` SET `id` = ?,`listId` = ?,`title` = ?,`notes` = ?,`isDone` = ?,`completedAt` = ?,`dueDate` = ?,`reminderAt` = ?,`priority` = ?,`sortOrder` = ?,`createdAt` = ? WHERE `id` = ?";
+        return "UPDATE OR ABORT `tasks` SET `id` = ?,`listId` = ?,`title` = ?,`notes` = ?,`isDone` = ?,`completedAt` = ?,`dueDate` = ?,`reminderAt` = ?,`priority` = ?,`sortOrder` = ?,`createdAt` = ?,`planId` = ?,`milestoneId` = ? WHERE `id` = ?";
       }
 
       @Override
@@ -155,7 +165,17 @@ public final class TaskDao_Impl implements TaskDao {
         statement.bindLong(9, entity.getPriority());
         statement.bindLong(10, entity.getSortOrder());
         statement.bindLong(11, entity.getCreatedAt());
-        statement.bindLong(12, entity.getId());
+        if (entity.getPlanId() == null) {
+          statement.bindNull(12);
+        } else {
+          statement.bindLong(12, entity.getPlanId());
+        }
+        if (entity.getMilestoneId() == null) {
+          statement.bindNull(13);
+        } else {
+          statement.bindLong(13, entity.getMilestoneId());
+        }
+        statement.bindLong(14, entity.getId());
       }
     };
     this.__preparedStmtOfDeleteById = new SharedSQLiteStatement(__db) {
@@ -413,6 +433,8 @@ public final class TaskDao_Impl implements TaskDao {
             final int _cursorIndexOfPriority = CursorUtil.getColumnIndexOrThrow(_cursor, "priority");
             final int _cursorIndexOfSortOrder = CursorUtil.getColumnIndexOrThrow(_cursor, "sortOrder");
             final int _cursorIndexOfCreatedAt = CursorUtil.getColumnIndexOrThrow(_cursor, "createdAt");
+            final int _cursorIndexOfPlanId = CursorUtil.getColumnIndexOrThrow(_cursor, "planId");
+            final int _cursorIndexOfMilestoneId = CursorUtil.getColumnIndexOrThrow(_cursor, "milestoneId");
             final LongSparseArray<ArrayList<Subtask>> _collectionSubtasks = new LongSparseArray<ArrayList<Subtask>>();
             while (_cursor.moveToNext()) {
               final long _tmpKey;
@@ -469,7 +491,19 @@ public final class TaskDao_Impl implements TaskDao {
               _tmpSortOrder = _cursor.getInt(_cursorIndexOfSortOrder);
               final long _tmpCreatedAt;
               _tmpCreatedAt = _cursor.getLong(_cursorIndexOfCreatedAt);
-              _tmpTask = new Task(_tmpId,_tmpListId,_tmpTitle,_tmpNotes,_tmpIsDone,_tmpCompletedAt,_tmpDueDate,_tmpReminderAt,_tmpPriority,_tmpSortOrder,_tmpCreatedAt);
+              final Long _tmpPlanId;
+              if (_cursor.isNull(_cursorIndexOfPlanId)) {
+                _tmpPlanId = null;
+              } else {
+                _tmpPlanId = _cursor.getLong(_cursorIndexOfPlanId);
+              }
+              final Long _tmpMilestoneId;
+              if (_cursor.isNull(_cursorIndexOfMilestoneId)) {
+                _tmpMilestoneId = null;
+              } else {
+                _tmpMilestoneId = _cursor.getLong(_cursorIndexOfMilestoneId);
+              }
+              _tmpTask = new Task(_tmpId,_tmpListId,_tmpTitle,_tmpNotes,_tmpIsDone,_tmpCompletedAt,_tmpDueDate,_tmpReminderAt,_tmpPriority,_tmpSortOrder,_tmpCreatedAt,_tmpPlanId,_tmpMilestoneId);
               final ArrayList<Subtask> _tmpSubtasksCollection;
               final long _tmpKey_1;
               _tmpKey_1 = _cursor.getLong(_cursorIndexOfId);
@@ -518,6 +552,8 @@ public final class TaskDao_Impl implements TaskDao {
             final int _cursorIndexOfPriority = CursorUtil.getColumnIndexOrThrow(_cursor, "priority");
             final int _cursorIndexOfSortOrder = CursorUtil.getColumnIndexOrThrow(_cursor, "sortOrder");
             final int _cursorIndexOfCreatedAt = CursorUtil.getColumnIndexOrThrow(_cursor, "createdAt");
+            final int _cursorIndexOfPlanId = CursorUtil.getColumnIndexOrThrow(_cursor, "planId");
+            final int _cursorIndexOfMilestoneId = CursorUtil.getColumnIndexOrThrow(_cursor, "milestoneId");
             final LongSparseArray<ArrayList<Subtask>> _collectionSubtasks = new LongSparseArray<ArrayList<Subtask>>();
             while (_cursor.moveToNext()) {
               final long _tmpKey;
@@ -574,7 +610,19 @@ public final class TaskDao_Impl implements TaskDao {
               _tmpSortOrder = _cursor.getInt(_cursorIndexOfSortOrder);
               final long _tmpCreatedAt;
               _tmpCreatedAt = _cursor.getLong(_cursorIndexOfCreatedAt);
-              _tmpTask = new Task(_tmpId,_tmpListId,_tmpTitle,_tmpNotes,_tmpIsDone,_tmpCompletedAt,_tmpDueDate,_tmpReminderAt,_tmpPriority,_tmpSortOrder,_tmpCreatedAt);
+              final Long _tmpPlanId;
+              if (_cursor.isNull(_cursorIndexOfPlanId)) {
+                _tmpPlanId = null;
+              } else {
+                _tmpPlanId = _cursor.getLong(_cursorIndexOfPlanId);
+              }
+              final Long _tmpMilestoneId;
+              if (_cursor.isNull(_cursorIndexOfMilestoneId)) {
+                _tmpMilestoneId = null;
+              } else {
+                _tmpMilestoneId = _cursor.getLong(_cursorIndexOfMilestoneId);
+              }
+              _tmpTask = new Task(_tmpId,_tmpListId,_tmpTitle,_tmpNotes,_tmpIsDone,_tmpCompletedAt,_tmpDueDate,_tmpReminderAt,_tmpPriority,_tmpSortOrder,_tmpCreatedAt,_tmpPlanId,_tmpMilestoneId);
               final ArrayList<Subtask> _tmpSubtasksCollection;
               final long _tmpKey_1;
               _tmpKey_1 = _cursor.getLong(_cursorIndexOfId);
@@ -621,6 +669,8 @@ public final class TaskDao_Impl implements TaskDao {
             final int _cursorIndexOfPriority = CursorUtil.getColumnIndexOrThrow(_cursor, "priority");
             final int _cursorIndexOfSortOrder = CursorUtil.getColumnIndexOrThrow(_cursor, "sortOrder");
             final int _cursorIndexOfCreatedAt = CursorUtil.getColumnIndexOrThrow(_cursor, "createdAt");
+            final int _cursorIndexOfPlanId = CursorUtil.getColumnIndexOrThrow(_cursor, "planId");
+            final int _cursorIndexOfMilestoneId = CursorUtil.getColumnIndexOrThrow(_cursor, "milestoneId");
             final LongSparseArray<ArrayList<Subtask>> _collectionSubtasks = new LongSparseArray<ArrayList<Subtask>>();
             while (_cursor.moveToNext()) {
               final long _tmpKey;
@@ -676,7 +726,19 @@ public final class TaskDao_Impl implements TaskDao {
               _tmpSortOrder = _cursor.getInt(_cursorIndexOfSortOrder);
               final long _tmpCreatedAt;
               _tmpCreatedAt = _cursor.getLong(_cursorIndexOfCreatedAt);
-              _tmpTask = new Task(_tmpId,_tmpListId,_tmpTitle,_tmpNotes,_tmpIsDone,_tmpCompletedAt,_tmpDueDate,_tmpReminderAt,_tmpPriority,_tmpSortOrder,_tmpCreatedAt);
+              final Long _tmpPlanId;
+              if (_cursor.isNull(_cursorIndexOfPlanId)) {
+                _tmpPlanId = null;
+              } else {
+                _tmpPlanId = _cursor.getLong(_cursorIndexOfPlanId);
+              }
+              final Long _tmpMilestoneId;
+              if (_cursor.isNull(_cursorIndexOfMilestoneId)) {
+                _tmpMilestoneId = null;
+              } else {
+                _tmpMilestoneId = _cursor.getLong(_cursorIndexOfMilestoneId);
+              }
+              _tmpTask = new Task(_tmpId,_tmpListId,_tmpTitle,_tmpNotes,_tmpIsDone,_tmpCompletedAt,_tmpDueDate,_tmpReminderAt,_tmpPriority,_tmpSortOrder,_tmpCreatedAt,_tmpPlanId,_tmpMilestoneId);
               final ArrayList<Subtask> _tmpSubtasksCollection;
               final long _tmpKey_1;
               _tmpKey_1 = _cursor.getLong(_cursorIndexOfId);
@@ -729,6 +791,8 @@ public final class TaskDao_Impl implements TaskDao {
             final int _cursorIndexOfPriority = CursorUtil.getColumnIndexOrThrow(_cursor, "priority");
             final int _cursorIndexOfSortOrder = CursorUtil.getColumnIndexOrThrow(_cursor, "sortOrder");
             final int _cursorIndexOfCreatedAt = CursorUtil.getColumnIndexOrThrow(_cursor, "createdAt");
+            final int _cursorIndexOfPlanId = CursorUtil.getColumnIndexOrThrow(_cursor, "planId");
+            final int _cursorIndexOfMilestoneId = CursorUtil.getColumnIndexOrThrow(_cursor, "milestoneId");
             final LongSparseArray<ArrayList<Subtask>> _collectionSubtasks = new LongSparseArray<ArrayList<Subtask>>();
             while (_cursor.moveToNext()) {
               final long _tmpKey;
@@ -784,7 +848,19 @@ public final class TaskDao_Impl implements TaskDao {
               _tmpSortOrder = _cursor.getInt(_cursorIndexOfSortOrder);
               final long _tmpCreatedAt;
               _tmpCreatedAt = _cursor.getLong(_cursorIndexOfCreatedAt);
-              _tmpTask = new Task(_tmpId,_tmpListId,_tmpTitle,_tmpNotes,_tmpIsDone,_tmpCompletedAt,_tmpDueDate,_tmpReminderAt,_tmpPriority,_tmpSortOrder,_tmpCreatedAt);
+              final Long _tmpPlanId;
+              if (_cursor.isNull(_cursorIndexOfPlanId)) {
+                _tmpPlanId = null;
+              } else {
+                _tmpPlanId = _cursor.getLong(_cursorIndexOfPlanId);
+              }
+              final Long _tmpMilestoneId;
+              if (_cursor.isNull(_cursorIndexOfMilestoneId)) {
+                _tmpMilestoneId = null;
+              } else {
+                _tmpMilestoneId = _cursor.getLong(_cursorIndexOfMilestoneId);
+              }
+              _tmpTask = new Task(_tmpId,_tmpListId,_tmpTitle,_tmpNotes,_tmpIsDone,_tmpCompletedAt,_tmpDueDate,_tmpReminderAt,_tmpPriority,_tmpSortOrder,_tmpCreatedAt,_tmpPlanId,_tmpMilestoneId);
               final ArrayList<Subtask> _tmpSubtasksCollection;
               final long _tmpKey_1;
               _tmpKey_1 = _cursor.getLong(_cursorIndexOfId);
@@ -830,6 +906,8 @@ public final class TaskDao_Impl implements TaskDao {
           final int _cursorIndexOfPriority = CursorUtil.getColumnIndexOrThrow(_cursor, "priority");
           final int _cursorIndexOfSortOrder = CursorUtil.getColumnIndexOrThrow(_cursor, "sortOrder");
           final int _cursorIndexOfCreatedAt = CursorUtil.getColumnIndexOrThrow(_cursor, "createdAt");
+          final int _cursorIndexOfPlanId = CursorUtil.getColumnIndexOrThrow(_cursor, "planId");
+          final int _cursorIndexOfMilestoneId = CursorUtil.getColumnIndexOrThrow(_cursor, "milestoneId");
           final Task _result;
           if (_cursor.moveToFirst()) {
             final long _tmpId;
@@ -874,7 +952,19 @@ public final class TaskDao_Impl implements TaskDao {
             _tmpSortOrder = _cursor.getInt(_cursorIndexOfSortOrder);
             final long _tmpCreatedAt;
             _tmpCreatedAt = _cursor.getLong(_cursorIndexOfCreatedAt);
-            _result = new Task(_tmpId,_tmpListId,_tmpTitle,_tmpNotes,_tmpIsDone,_tmpCompletedAt,_tmpDueDate,_tmpReminderAt,_tmpPriority,_tmpSortOrder,_tmpCreatedAt);
+            final Long _tmpPlanId;
+            if (_cursor.isNull(_cursorIndexOfPlanId)) {
+              _tmpPlanId = null;
+            } else {
+              _tmpPlanId = _cursor.getLong(_cursorIndexOfPlanId);
+            }
+            final Long _tmpMilestoneId;
+            if (_cursor.isNull(_cursorIndexOfMilestoneId)) {
+              _tmpMilestoneId = null;
+            } else {
+              _tmpMilestoneId = _cursor.getLong(_cursorIndexOfMilestoneId);
+            }
+            _result = new Task(_tmpId,_tmpListId,_tmpTitle,_tmpNotes,_tmpIsDone,_tmpCompletedAt,_tmpDueDate,_tmpReminderAt,_tmpPriority,_tmpSortOrder,_tmpCreatedAt,_tmpPlanId,_tmpMilestoneId);
           } else {
             _result = null;
           }
@@ -912,6 +1002,8 @@ public final class TaskDao_Impl implements TaskDao {
           final int _cursorIndexOfPriority = CursorUtil.getColumnIndexOrThrow(_cursor, "priority");
           final int _cursorIndexOfSortOrder = CursorUtil.getColumnIndexOrThrow(_cursor, "sortOrder");
           final int _cursorIndexOfCreatedAt = CursorUtil.getColumnIndexOrThrow(_cursor, "createdAt");
+          final int _cursorIndexOfPlanId = CursorUtil.getColumnIndexOrThrow(_cursor, "planId");
+          final int _cursorIndexOfMilestoneId = CursorUtil.getColumnIndexOrThrow(_cursor, "milestoneId");
           final List<Task> _result = new ArrayList<Task>(_cursor.getCount());
           while (_cursor.moveToNext()) {
             final Task _item;
@@ -957,7 +1049,19 @@ public final class TaskDao_Impl implements TaskDao {
             _tmpSortOrder = _cursor.getInt(_cursorIndexOfSortOrder);
             final long _tmpCreatedAt;
             _tmpCreatedAt = _cursor.getLong(_cursorIndexOfCreatedAt);
-            _item = new Task(_tmpId,_tmpListId,_tmpTitle,_tmpNotes,_tmpIsDone,_tmpCompletedAt,_tmpDueDate,_tmpReminderAt,_tmpPriority,_tmpSortOrder,_tmpCreatedAt);
+            final Long _tmpPlanId;
+            if (_cursor.isNull(_cursorIndexOfPlanId)) {
+              _tmpPlanId = null;
+            } else {
+              _tmpPlanId = _cursor.getLong(_cursorIndexOfPlanId);
+            }
+            final Long _tmpMilestoneId;
+            if (_cursor.isNull(_cursorIndexOfMilestoneId)) {
+              _tmpMilestoneId = null;
+            } else {
+              _tmpMilestoneId = _cursor.getLong(_cursorIndexOfMilestoneId);
+            }
+            _item = new Task(_tmpId,_tmpListId,_tmpTitle,_tmpNotes,_tmpIsDone,_tmpCompletedAt,_tmpDueDate,_tmpReminderAt,_tmpPriority,_tmpSortOrder,_tmpCreatedAt,_tmpPlanId,_tmpMilestoneId);
             _result.add(_item);
           }
           return _result;
@@ -1069,6 +1173,8 @@ public final class TaskDao_Impl implements TaskDao {
           final int _cursorIndexOfPriority = CursorUtil.getColumnIndexOrThrow(_cursor, "priority");
           final int _cursorIndexOfSortOrder = CursorUtil.getColumnIndexOrThrow(_cursor, "sortOrder");
           final int _cursorIndexOfCreatedAt = CursorUtil.getColumnIndexOrThrow(_cursor, "createdAt");
+          final int _cursorIndexOfPlanId = CursorUtil.getColumnIndexOrThrow(_cursor, "planId");
+          final int _cursorIndexOfMilestoneId = CursorUtil.getColumnIndexOrThrow(_cursor, "milestoneId");
           final List<Task> _result = new ArrayList<Task>(_cursor.getCount());
           while (_cursor.moveToNext()) {
             final Task _item;
@@ -1114,7 +1220,19 @@ public final class TaskDao_Impl implements TaskDao {
             _tmpSortOrder = _cursor.getInt(_cursorIndexOfSortOrder);
             final long _tmpCreatedAt;
             _tmpCreatedAt = _cursor.getLong(_cursorIndexOfCreatedAt);
-            _item = new Task(_tmpId,_tmpListId,_tmpTitle,_tmpNotes,_tmpIsDone,_tmpCompletedAt,_tmpDueDate,_tmpReminderAt,_tmpPriority,_tmpSortOrder,_tmpCreatedAt);
+            final Long _tmpPlanId;
+            if (_cursor.isNull(_cursorIndexOfPlanId)) {
+              _tmpPlanId = null;
+            } else {
+              _tmpPlanId = _cursor.getLong(_cursorIndexOfPlanId);
+            }
+            final Long _tmpMilestoneId;
+            if (_cursor.isNull(_cursorIndexOfMilestoneId)) {
+              _tmpMilestoneId = null;
+            } else {
+              _tmpMilestoneId = _cursor.getLong(_cursorIndexOfMilestoneId);
+            }
+            _item = new Task(_tmpId,_tmpListId,_tmpTitle,_tmpNotes,_tmpIsDone,_tmpCompletedAt,_tmpDueDate,_tmpReminderAt,_tmpPriority,_tmpSortOrder,_tmpCreatedAt,_tmpPlanId,_tmpMilestoneId);
             _result.add(_item);
           }
           return _result;

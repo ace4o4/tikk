@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -29,27 +30,24 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.DateRange
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
@@ -60,16 +58,22 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.tikk.app.data.db.TikkDatabase
 import com.tikk.app.data.preferences.AppSettings
+import com.tikk.app.data.preferences.ResumeSnapshot
 import com.tikk.app.ui.components.AddTaskSheet
 import com.tikk.app.ui.components.GlassBackgroundBlobs
 import com.tikk.app.ui.components.liquidGlass
 import com.tikk.app.ui.home.HomeScreen
 import com.tikk.app.ui.home.HomeViewModel
+import com.tikk.app.ui.icons.AppIcons
+import com.tikk.app.ui.icons.TikkIcon
 import com.tikk.app.ui.mascot.BloopPlaygroundScreen
 import com.tikk.app.ui.onboarding.OnboardingScreen
+import com.tikk.app.ui.plans.PlansScreen
+import com.tikk.app.ui.plans.PlansViewModel
 import com.tikk.app.ui.settings.SettingsScreen
 import com.tikk.app.ui.settings.SettingsViewModel
 import com.tikk.app.ui.splash.BloopSplashOverlay
+import com.tikk.app.ui.splash.ColdStartTracker
 import com.tikk.app.ui.stats.StatsScreen
 import com.tikk.app.ui.stats.StatsViewModel
 import com.tikk.app.ui.task.TaskDetailScreen
@@ -77,30 +81,33 @@ import com.tikk.app.ui.task.TaskDetailViewModel
 import com.tikk.app.ui.theme.LocalTikkColors
 import com.tikk.app.ui.theme.ThemeMode
 import com.tikk.app.ui.theme.TikkTheme
-import com.tikk.app.ui.week.WeekScreen
+import com.tikk.app.util.DailyNotificationWorker
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.haze
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
-private sealed class TabRoute(val route: String, val label: String, val icon: ImageVector) {
-    data object Home : TabRoute("home", "Home", Icons.Rounded.Home)
-    data object Week : TabRoute("week", "Week", Icons.Rounded.DateRange)
-    data object Stats : TabRoute("stats", "Stats", Icons.Rounded.Info)
-    data object Settings : TabRoute("settings", "Settings", Icons.Rounded.Settings)
+private sealed class TabRoute(val route: String, val label: String, @DrawableRes val iconRes: Int) {
+    data object Home : TabRoute("home", "Home", AppIcons.Home)
+    data object Plans : TabRoute("plans", "Plans", AppIcons.Target)
+    data object Stats : TabRoute("stats", "Stats", AppIcons.Chart)
+    data object Settings : TabRoute("settings", "Settings", AppIcons.Settings)
 }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val app = application as TikkApplication
+        DailyNotificationWorker.schedule(this)
 
         setContent {
             val settings by app.container.userPreferences.settings.collectAsStateWithLifecycle(
                 initialValue = AppSettings(themeMode = ThemeMode.LIGHT)
             )
-            var showSplash by remember { mutableStateOf(true) }
+            var showSplash by remember { mutableStateOf(!ColdStartTracker.hasPlayedIntro) }
             val scope = rememberCoroutineScope()
 
             TikkTheme(themeMode = settings.themeMode) {
@@ -143,20 +150,67 @@ private fun TikkRoot(app: TikkApplication, settings: AppSettings, hazeState: Haz
     val currentRoute = backStackEntry?.destination?.route
 
     val homeViewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory(app))
+    val plansViewModel: PlansViewModel = viewModel(factory = PlansViewModel.Factory(app))
     val statsViewModel: StatsViewModel = viewModel(factory = StatsViewModel.Factory(app))
     val settingsViewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.Factory(app))
 
     val homeState by homeViewModel.uiState.collectAsStateWithLifecycle()
-    var showAddSheet by remember { mutableStateOf(false) }
+    val plansState by plansViewModel.uiState.collectAsStateWithLifecycle()
 
-    val tabs = listOf(TabRoute.Home, TabRoute.Week, TabRoute.Stats, TabRoute.Settings)
+    var showAddSheet by rememberSaveable { mutableStateOf(settings.resume.isAddSheetOpen) }
+    var draftTitle by rememberSaveable { mutableStateOf(settings.resume.draftTitle) }
+    var scrollIdx by rememberSaveable { mutableIntStateOf(settings.resume.scrollIndex) }
+    var scrollOff by rememberSaveable { mutableIntStateOf(settings.resume.scrollOffset) }
+    var restoredOnce by rememberSaveable { mutableStateOf(false) }
+
+    // Restore exact screen/week/day on cold start if opened within 12 hours
+    LaunchedEffect(settings.resume.lastActiveMillis) {
+        if (restoredOnce || settings.resume.lastActiveMillis == 0L) return@LaunchedEffect
+        restoredOnce = true
+        val elapsedMs = System.currentTimeMillis() - settings.resume.lastActiveMillis
+        val within12Hours = elapsedMs <= 12L * 3_600_000L
+        if (within12Hours) {
+            settings.resume.weekStartEpochDay?.let {
+                homeViewModel.jumpToWeek(LocalDate.ofEpochDay(it))
+            }
+            val savedRoute = settings.resume.route
+            if (savedRoute.isNotBlank() && savedRoute != TabRoute.Home.route) {
+                runCatching { navController.navigate(savedRoute) }
+            }
+        } else {
+            homeViewModel.expandToday()
+        }
+    }
+
+    // Debounced (300ms) resume snapshot persistence
+    LaunchedEffect(
+        currentRoute,
+        homeState.weekStart,
+        homeState.expandedDate,
+        scrollIdx,
+        scrollOff,
+        draftTitle,
+        showAddSheet
+    ) {
+        delay(300L)
+        app.container.userPreferences.saveResumeSnapshot(
+            ResumeSnapshot(
+                route = currentRoute ?: TabRoute.Home.route,
+                weekStartEpochDay = homeState.weekStart.toEpochDay(),
+                expandedDateEpochDay = homeState.expandedDate?.toEpochDay(),
+                scrollIndex = scrollIdx,
+                scrollOffset = scrollOff,
+                draftTitle = draftTitle,
+                isAddSheetOpen = showAddSheet
+            )
+        )
+    }
+
+    val tabs = listOf(TabRoute.Home, TabRoute.Plans, TabRoute.Stats, TabRoute.Settings)
     val showBottomBar = currentRoute in tabs.map { it.route }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Content layer (sibling of GlassBackgroundBlobs so hazeChild cards never nest inside haze)
-        Box(
-            modifier = Modifier.fillMaxSize()
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
             NavHost(
                 navController = navController,
                 startDestination = TabRoute.Home.route,
@@ -167,6 +221,13 @@ private fun TikkRoot(app: TikkApplication, settings: AppSettings, hazeState: Haz
                         uiState = homeState,
                         hazeState = hazeState,
                         soundPlayer = app.container.soundPlayer,
+                        ongoingNotifEnabled = settings.notifications.ongoingProgressEnabled,
+                        initialScrollIndex = scrollIdx,
+                        initialScrollOffset = scrollOff,
+                        onScrollChanged = { i, o ->
+                            scrollIdx = i
+                            scrollOff = o
+                        },
                         onShiftWeek = homeViewModel::shiftWeek,
                         onJumpToWeek = homeViewModel::jumpToWeek,
                         onToggleExpandedDay = homeViewModel::toggleExpandedDay,
@@ -188,16 +249,20 @@ private fun TikkRoot(app: TikkApplication, settings: AppSettings, hazeState: Haz
                     )
                 }
 
-                composable(TabRoute.Week.route) {
-                    WeekScreen(
-                        uiState = homeState,
-                        onShiftWeek = homeViewModel::shiftWeek,
-                        onToggleExpandedDay = homeViewModel::toggleExpandedDay,
-                        onAddTaskInline = homeViewModel::addTaskInline,
-                        onToggleTaskDone = homeViewModel::toggleTaskDone,
-                        onDeleteTask = homeViewModel::deleteTask,
-                        onReorderTasks = homeViewModel::reorderTasks,
-                        onOpenTaskDetail = { taskId -> navController.navigate("task/$taskId") }
+                composable(TabRoute.Plans.route) {
+                    PlansScreen(
+                        uiState = plansState,
+                        hazeState = hazeState,
+                        hapticsEnabled = settings.hapticsEnabled,
+                        reduceMotion = settings.reduceMotion,
+                        onAddPlan = plansViewModel::addPlan,
+                        onAddMilestone = plansViewModel::addMilestone,
+                        onToggleMilestone = plansViewModel::toggleMilestone,
+                        onScheduleMilestone = plansViewModel::scheduleMilestone,
+                        onScheduleTask = plansViewModel::scheduleTaskToDate,
+                        onDeletePlan = plansViewModel::deletePlan,
+                        onToggleAchievedExpanded = plansViewModel::toggleAchievedExpanded,
+                        onDismissCelebration = plansViewModel::dismissCelebration
                     )
                 }
 
@@ -220,9 +285,16 @@ private fun TikkRoot(app: TikkApplication, settings: AppSettings, hazeState: Haz
                         onHapticsChange = settingsViewModel::setHapticsEnabled,
                         onSoundsChange = settingsViewModel::setSoundsEnabled,
                         onReduceMotionChange = settingsViewModel::setReduceMotion,
+                        onOngoingProgressChange = settingsViewModel::setOngoingProgressEnabled,
+                        onEveningNudgeChange = settingsViewModel::setEveningNudgeEnabled,
+                        onStreakAtRiskChange = settingsViewModel::setStreakAtRiskEnabled,
+                        onMorningPlanChange = settingsViewModel::setMorningPlanEnabled,
+                        onMissedTasksChange = settingsViewModel::setMissedTasksEnabled,
+                        onPlanDeadlinesChange = settingsViewModel::setPlanDeadlinesEnabled,
                         onOpenPlayground = { navController.navigate("bloop_playground") },
                         onExportBackup = settingsViewModel::exportBackup,
                         onRestoreBackup = settingsViewModel::restoreBackup,
+                        onExportCrashLog = settingsViewModel::exportCrashLog,
                         onClearStatus = settingsViewModel::clearStatusMessage
                     )
                 }
@@ -258,11 +330,11 @@ private fun TikkRoot(app: TikkApplication, settings: AppSettings, hazeState: Haz
             }
         }
 
-        // 3.6 Floating Glass Bottom Bar + Separate Floating Glass "+" Circle
         if (showBottomBar) {
             FloatingGlassNavRow(
                 tabs = tabs,
                 currentRoute = currentRoute,
+                isSheetOpen = showAddSheet,
                 hazeState = hazeState,
                 reduceMotion = settings.reduceMotion,
                 onSelectTab = { tab ->
@@ -274,7 +346,7 @@ private fun TikkRoot(app: TikkApplication, settings: AppSettings, hazeState: Haz
                         }
                     }
                 },
-                onAddClick = { showAddSheet = true },
+                onAddClick = { showAddSheet = !showAddSheet },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
@@ -288,9 +360,14 @@ private fun TikkRoot(app: TikkApplication, settings: AppSettings, hazeState: Haz
             lists = homeState.lists,
             initialListId = TikkDatabase.TODAY_LIST_ID,
             initialDueDate = homeState.expandedDate ?: LocalDate.now(),
+            initialTitle = draftTitle,
+            onTitleDraftChange = { draftTitle = it },
             reduceMotion = settings.reduceMotion,
             onDismiss = { showAddSheet = false },
-            onAddTask = homeViewModel::addTask
+            onAddTask = { listId, title, notes, due, rem, prio, subs ->
+                draftTitle = ""
+                homeViewModel.addTask(listId, title, notes, due, rem, prio, subs)
+            }
         )
     }
 }
@@ -299,6 +376,7 @@ private fun TikkRoot(app: TikkApplication, settings: AppSettings, hazeState: Haz
 private fun FloatingGlassNavRow(
     tabs: List<TabRoute>,
     currentRoute: String?,
+    isSheetOpen: Boolean,
     hazeState: HazeState,
     reduceMotion: Boolean,
     onSelectTab: (TabRoute) -> Unit,
@@ -315,13 +393,17 @@ private fun FloatingGlassNavRow(
         animationSpec = spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium),
         label = "addMorph"
     )
+    val plusRotation by animateFloatAsState(
+        targetValue = if (isSheetOpen) 45f else 0f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+        label = "plusRotate"
+    )
 
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Floating glass capsule
         BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
@@ -344,7 +426,6 @@ private fun FloatingGlassNavRow(
                 label = "pillSlide"
             )
 
-            // Sliding inner glass pill
             Box(
                 modifier = Modifier
                     .offset(x = indicatorOffset)
@@ -370,8 +451,8 @@ private fun FloatingGlassNavRow(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
-                        Icon(
-                            imageVector = tab.icon,
+                        TikkIcon(
+                            resId = tab.iconRes,
                             contentDescription = tab.label,
                             tint = tint,
                             modifier = Modifier.size(20.dp)
@@ -390,7 +471,6 @@ private fun FloatingGlassNavRow(
             }
         }
 
-        // Separate floating glass "+" circle (morphs circle -> squircle on press)
         val addShape = RoundedCornerShape(addCornerRadius)
         Box(
             modifier = Modifier
@@ -407,11 +487,13 @@ private fun FloatingGlassNavRow(
                 ),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Add,
-                contentDescription = "Add task",
+            TikkIcon(
+                resId = AppIcons.Plus,
+                contentDescription = if (isSheetOpen) "Close" else "Add task",
                 tint = colors.accent,
-                modifier = Modifier.size(26.dp)
+                modifier = Modifier
+                    .size(24.dp)
+                    .graphicsLayer { rotationZ = plusRotation }
             )
         }
     }

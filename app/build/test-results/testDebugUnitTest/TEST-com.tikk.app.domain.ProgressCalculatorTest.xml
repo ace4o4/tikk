@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuite name="com.tikk.app.domain.ProgressCalculatorTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-21T15:42:54.592Z" hostname="LAPTOP-27LOV0N1" time="0.025">
+<testsuite name="com.tikk.app.domain.ProgressCalculatorTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-21T16:16:27.122Z" hostname="LAPTOP-27LOV0N1" time="0.024">
   <properties/>
-  <testcase name="empty task list returns 0 percent and 0 of 0" classname="com.tikk.app.domain.ProgressCalculatorTest" time="0.007"/>
+  <testcase name="empty task list returns 0 percent and 0 of 0" classname="com.tikk.app.domain.ProgressCalculatorTest" time="0.008"/>
   <testcase name="non-today list only includes tasks in that list" classname="com.tikk.app.domain.ProgressCalculatorTest" time="0.011"/>
   <testcase name="calculateSubtasks computes exact fraction and percentage" classname="com.tikk.app.domain.ProgressCalculatorTest" time="0.0"/>
   <testcase name="10 tasks with 7 done returns exactly 70 percent and 7 of 10" classname="com.tikk.app.domain.ProgressCalculatorTest" time="0.002"/>

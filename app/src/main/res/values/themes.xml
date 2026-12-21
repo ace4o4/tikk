@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.Tikk" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#0E0E12</item>
+        <item name="android:windowBackground">#F5F5F7</item>
+    </style>
+
+    <style name="Theme.Tikk.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#F5F5F7</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="postSplashScreenTheme">@style/Theme.Tikk</item>
     </style>
 </resources>
-

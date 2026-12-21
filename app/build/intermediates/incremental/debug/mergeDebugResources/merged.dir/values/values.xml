@@ -1,17 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:ns1="http://schemas.android.com/tools" xmlns:ns2="urn:oasis:names:tc:xliff:document:1.2">
     <string-array name="bloop_tap_phrases">
-        <item>Hehe 🫧</item>
+        <item>Hehe</item>
         <item>Hi friend!</item>
         <item>You got this!</item>
     </string-array>
     <string-array name="bloop_tick_phrases">
         <item>Yay!</item>
         <item>One less!</item>
-        <item>Boop! ✓</item>
+        <item>Boop!</item>
         <item>Proud of you</item>
     </string-array>
     <attr format="reference" name="nestedScrollViewStyle"/>
+    <attr format="reference" name="postSplashScreenTheme"/>
+    <attr format="dimension" name="splashScreenIconSize"/>
+    <attr format="reference" name="windowSplashScreenAnimatedIcon"/>
+    <attr format="integer" name="windowSplashScreenAnimationDuration"/>
+    <attr format="color" name="windowSplashScreenBackground"/>
+    <attr format="color" name="windowSplashScreenIconBackgroundColor"/>
     <bool name="enable_system_alarm_service_default">true</bool>
     <bool name="enable_system_foreground_service_default">true</bool>
     <bool name="enable_system_job_service_default">false</bool>
@@ -79,6 +85,13 @@
     <dimen name="notification_subtext_size">13sp</dimen>
     <dimen name="notification_top_pad">10dp</dimen>
     <dimen name="notification_top_pad_large_text">5dp</dimen>
+    <dimen name="splashscreen_icon_mask_size_no_background">410dp</dimen>
+    <dimen name="splashscreen_icon_mask_size_with_background">342dp</dimen>
+    <dimen name="splashscreen_icon_mask_stroke_no_background">109dp</dimen>
+    <dimen name="splashscreen_icon_mask_stroke_with_background">92dp</dimen>
+    <dimen name="splashscreen_icon_size">?splashScreenIconSize</dimen>
+    <dimen name="splashscreen_icon_size_no_background">288dp</dimen>
+    <dimen name="splashscreen_icon_size_with_background">240dp</dimen>
     <drawable name="notification_template_icon_bg">#3333B5E5</drawable>
     <drawable name="notification_template_icon_low_bg">#0cffffff</drawable>
     <item name="accessibility_action_clickable_span" type="id"/>
@@ -253,6 +266,7 @@
     <id name="view_tree_saved_state_registry_owner"/>
     <id name="view_tree_view_model_store_owner"/>
     <item name="wrapped_composition_tag" type="id"/>
+    <integer name="default_icon_animation_duration">10000</integer>
     <integer name="m3c_window_layout_in_display_cutout_mode">1</integer>
     <integer name="status_bar_notification_info_maxnum">999</integer>
     <item name="root_alias_000" type="layout">@layout/root_wrap_wrap</item>
@@ -658,15 +672,15 @@
     <string name="androidx_startup" translatable="false">androidx.startup</string>
     <string name="app_name">Tikk</string>
     <string name="bloop_about_tagline">Free forever. No ads. Just you and me.</string>
-    <string name="bloop_origin_story">Bloop was born from the very first tick ✓ ever made in Tikk — a tiny drop of sky that fell into a to-do list. Every task you finish gives Bloop a little energy. When your whole list is done, Bloop finally gets to dance. Bloop doesn\'t care how big your tasks are — it just wants to see you move forward, one tick at a time.</string>
-    <string name="bloop_speech_done">All done! You\'re amazing 🎉</string>
-    <string name="bloop_speech_empty">Let\'s write your first task ✍️</string>
-    <string name="bloop_speech_high">Almost there! 💪</string>
+    <string name="bloop_origin_story">Bloop was born from the very first tick ever made in Tikk — a tiny drop of sky that fell into a to-do list. Every task you finish gives Bloop a little energy. When your whole list is done, Bloop finally gets to dance. Bloop does not care how big your tasks are — it just wants to see you move forward, one tick at a time.</string>
+    <string name="bloop_speech_done">All done! You\'re amazing</string>
+    <string name="bloop_speech_empty">Let\'s write your first task</string>
+    <string name="bloop_speech_high">Almost there!</string>
     <string name="bloop_speech_low">Nice start! Keep going</string>
-    <string name="bloop_speech_mid">You\'re in the flow 🌊</string>
-    <string name="bloop_speech_night">Rest well, see you tomorrow 🌙</string>
-    <string name="bloop_speech_overdue">No stress, we\'ll do it 💙</string>
-    <string name="bloop_speech_zero">Small steps count too 🌱</string>
+    <string name="bloop_speech_mid">You\'re in the flow</string>
+    <string name="bloop_speech_night">Rest well, see you tomorrow</string>
+    <string name="bloop_speech_overdue">No stress, we\'ll do it</string>
+    <string name="bloop_speech_zero">Small steps count too</string>
     <string name="call_notification_answer_action">Answer</string>
     <string name="call_notification_answer_video_action">Video</string>
     <string name="call_notification_decline_action">Decline</string>
@@ -768,6 +782,13 @@
     <style name="Base.Glance.AppWidget.Background" ns1:ignore="ResourceName" parent="">
         <item name="android:id">@android:id/background</item>
     </style>
+    <style name="Base.Theme.SplashScreen" parent="Base.v21.Theme.SplashScreen"/>
+    <style name="Base.Theme.SplashScreen.DayNight" parent="Base.Theme.SplashScreen.Light"/>
+    <style name="Base.Theme.SplashScreen.Light" parent="Base.v21.Theme.SplashScreen.Light"/>
+    <style name="Base.v21.Theme.SplashScreen" parent="android:Theme.DeviceDefault.NoActionBar">
+    </style>
+    <style name="Base.v21.Theme.SplashScreen.Light" parent="android:Theme.DeviceDefault.Light.NoActionBar">
+    </style>
     <style name="DialogWindowTheme">
         <item name="android:windowClipToOutline">false</item>
     </style>
@@ -848,8 +869,39 @@
         <item name="android:textColor">?android:attr/textColorSecondary</item>
     </style>
     <style name="TextAppearance.Compat.Notification.Title" parent="@android:style/TextAppearance.StatusBar.EventContent.Title"/>
+    <style name="Theme.SplashScreen" parent="Theme.SplashScreen.Common">
+        <item name="postSplashScreenTheme">?android:attr/theme</item>
+        <item name="windowSplashScreenAnimationDuration">
+            @integer/default_icon_animation_duration
+        </item>
+        <item name="windowSplashScreenBackground">?android:colorBackground</item>
+        <item name="windowSplashScreenAnimatedIcon">@android:drawable/sym_def_app_icon</item>
+
+    </style>
+    <style name="Theme.SplashScreen.Common" parent="Base.Theme.SplashScreen.DayNight">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">
+            @drawable/compat_splash_screen_no_icon_background
+        </item>
+        <item name="android:opacity">opaque</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:fitsSystemWindows">false</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="splashScreenIconSize">@dimen/splashscreen_icon_size_no_background</item>
+    </style>
+    <style name="Theme.SplashScreen.IconBackground" parent="Theme.SplashScreen">
+        <item name="android:windowBackground">@drawable/compat_splash_screen</item>
+        <item name="splashScreenIconSize">@dimen/splashscreen_icon_size_with_background</item>
+    </style>
     <style name="Theme.Tikk" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#0E0E12</item>
+        <item name="android:windowBackground">#F5F5F7</item>
+    </style>
+    <style name="Theme.Tikk.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">#F5F5F7</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="postSplashScreenTheme">@style/Theme.Tikk</item>
     </style>
     <style name="Widget.Compat.NotificationActionContainer" parent=""/>
     <style name="Widget.Compat.NotificationActionText" parent=""/>

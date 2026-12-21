@@ -13,6 +13,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase;
 import androidx.sqlite.db.SupportSQLiteOpenHelper;
 import com.tikk.app.data.dao.DailyStatDao;
 import com.tikk.app.data.dao.DailyStatDao_Impl;
+import com.tikk.app.data.dao.PlanDao;
+import com.tikk.app.data.dao.PlanDao_Impl;
 import com.tikk.app.data.dao.SubtaskDao;
 import com.tikk.app.data.dao.SubtaskDao_Impl;
 import com.tikk.app.data.dao.TaskDao;
@@ -43,21 +45,27 @@ public final class TikkDatabase_Impl extends TikkDatabase {
 
   private volatile DailyStatDao _dailyStatDao;
 
+  private volatile PlanDao _planDao;
+
   @Override
   @NonNull
   protected SupportSQLiteOpenHelper createOpenHelper(@NonNull final DatabaseConfiguration config) {
-    final SupportSQLiteOpenHelper.Callback _openCallback = new RoomOpenHelper(config, new RoomOpenHelper.Delegate(1) {
+    final SupportSQLiteOpenHelper.Callback _openCallback = new RoomOpenHelper(config, new RoomOpenHelper.Delegate(2) {
       @Override
       public void createAllTables(@NonNull final SupportSQLiteDatabase db) {
         db.execSQL("CREATE TABLE IF NOT EXISTS `task_lists` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `emoji` TEXT NOT NULL, `colorHex` TEXT NOT NULL, `sortOrder` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL)");
-        db.execSQL("CREATE TABLE IF NOT EXISTS `tasks` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `listId` INTEGER NOT NULL, `title` TEXT NOT NULL, `notes` TEXT, `isDone` INTEGER NOT NULL, `completedAt` INTEGER, `dueDate` INTEGER, `reminderAt` INTEGER, `priority` INTEGER NOT NULL, `sortOrder` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, FOREIGN KEY(`listId`) REFERENCES `task_lists`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )");
+        db.execSQL("CREATE TABLE IF NOT EXISTS `tasks` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `listId` INTEGER NOT NULL, `title` TEXT NOT NULL, `notes` TEXT, `isDone` INTEGER NOT NULL, `completedAt` INTEGER, `dueDate` INTEGER, `reminderAt` INTEGER, `priority` INTEGER NOT NULL, `sortOrder` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `planId` INTEGER, `milestoneId` INTEGER, FOREIGN KEY(`listId`) REFERENCES `task_lists`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )");
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_tasks_listId` ON `tasks` (`listId`)");
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_tasks_dueDate` ON `tasks` (`dueDate`)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_tasks_isDone` ON `tasks` (`isDone`)");
         db.execSQL("CREATE TABLE IF NOT EXISTS `subtasks` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `taskId` INTEGER NOT NULL, `title` TEXT NOT NULL, `isDone` INTEGER NOT NULL, `sortOrder` INTEGER NOT NULL, FOREIGN KEY(`taskId`) REFERENCES `tasks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )");
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_subtasks_taskId` ON `subtasks` (`taskId`)");
         db.execSQL("CREATE TABLE IF NOT EXISTS `daily_stats` (`date` INTEGER NOT NULL, `total` INTEGER NOT NULL, `done` INTEGER NOT NULL, PRIMARY KEY(`date`))");
+        db.execSQL("CREATE TABLE IF NOT EXISTS `plans` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `iconKey` TEXT NOT NULL, `colorHex` TEXT NOT NULL, `targetDate` INTEGER, `notes` TEXT, `isAchieved` INTEGER NOT NULL, `achievedAt` INTEGER, `createdAt` INTEGER NOT NULL)");
+        db.execSQL("CREATE TABLE IF NOT EXISTS `plan_milestones` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `planId` INTEGER NOT NULL, `title` TEXT NOT NULL, `isDone` INTEGER NOT NULL, `sortOrder` INTEGER NOT NULL, FOREIGN KEY(`planId`) REFERENCES `plans`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )");
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_plan_milestones_planId` ON `plan_milestones` (`planId`)");
         db.execSQL("CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)");
-        db.execSQL("INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '0d219fd01d5f42c9531bdeca3324b3a5')");
+        db.execSQL("INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'd6be5f1c8ced6a1a99e29b1b9a785554')");
       }
 
       @Override
@@ -66,6 +74,8 @@ public final class TikkDatabase_Impl extends TikkDatabase {
         db.execSQL("DROP TABLE IF EXISTS `tasks`");
         db.execSQL("DROP TABLE IF EXISTS `subtasks`");
         db.execSQL("DROP TABLE IF EXISTS `daily_stats`");
+        db.execSQL("DROP TABLE IF EXISTS `plans`");
+        db.execSQL("DROP TABLE IF EXISTS `plan_milestones`");
         final List<? extends RoomDatabase.Callback> _callbacks = mCallbacks;
         if (_callbacks != null) {
           for (RoomDatabase.Callback _callback : _callbacks) {
@@ -126,7 +136,7 @@ public final class TikkDatabase_Impl extends TikkDatabase {
                   + " Expected:\n" + _infoTaskLists + "\n"
                   + " Found:\n" + _existingTaskLists);
         }
-        final HashMap<String, TableInfo.Column> _columnsTasks = new HashMap<String, TableInfo.Column>(11);
+        final HashMap<String, TableInfo.Column> _columnsTasks = new HashMap<String, TableInfo.Column>(13);
         _columnsTasks.put("id", new TableInfo.Column("id", "INTEGER", true, 1, null, TableInfo.CREATED_FROM_ENTITY));
         _columnsTasks.put("listId", new TableInfo.Column("listId", "INTEGER", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
         _columnsTasks.put("title", new TableInfo.Column("title", "TEXT", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
@@ -138,11 +148,14 @@ public final class TikkDatabase_Impl extends TikkDatabase {
         _columnsTasks.put("priority", new TableInfo.Column("priority", "INTEGER", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
         _columnsTasks.put("sortOrder", new TableInfo.Column("sortOrder", "INTEGER", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
         _columnsTasks.put("createdAt", new TableInfo.Column("createdAt", "INTEGER", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
+        _columnsTasks.put("planId", new TableInfo.Column("planId", "INTEGER", false, 0, null, TableInfo.CREATED_FROM_ENTITY));
+        _columnsTasks.put("milestoneId", new TableInfo.Column("milestoneId", "INTEGER", false, 0, null, TableInfo.CREATED_FROM_ENTITY));
         final HashSet<TableInfo.ForeignKey> _foreignKeysTasks = new HashSet<TableInfo.ForeignKey>(1);
         _foreignKeysTasks.add(new TableInfo.ForeignKey("task_lists", "CASCADE", "NO ACTION", Arrays.asList("listId"), Arrays.asList("id")));
-        final HashSet<TableInfo.Index> _indicesTasks = new HashSet<TableInfo.Index>(2);
+        final HashSet<TableInfo.Index> _indicesTasks = new HashSet<TableInfo.Index>(3);
         _indicesTasks.add(new TableInfo.Index("index_tasks_listId", false, Arrays.asList("listId"), Arrays.asList("ASC")));
         _indicesTasks.add(new TableInfo.Index("index_tasks_dueDate", false, Arrays.asList("dueDate"), Arrays.asList("ASC")));
+        _indicesTasks.add(new TableInfo.Index("index_tasks_isDone", false, Arrays.asList("isDone"), Arrays.asList("ASC")));
         final TableInfo _infoTasks = new TableInfo("tasks", _columnsTasks, _foreignKeysTasks, _indicesTasks);
         final TableInfo _existingTasks = TableInfo.read(db, "tasks");
         if (!_infoTasks.equals(_existingTasks)) {
@@ -180,9 +193,45 @@ public final class TikkDatabase_Impl extends TikkDatabase {
                   + " Expected:\n" + _infoDailyStats + "\n"
                   + " Found:\n" + _existingDailyStats);
         }
+        final HashMap<String, TableInfo.Column> _columnsPlans = new HashMap<String, TableInfo.Column>(9);
+        _columnsPlans.put("id", new TableInfo.Column("id", "INTEGER", true, 1, null, TableInfo.CREATED_FROM_ENTITY));
+        _columnsPlans.put("title", new TableInfo.Column("title", "TEXT", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
+        _columnsPlans.put("iconKey", new TableInfo.Column("iconKey", "TEXT", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
+        _columnsPlans.put("colorHex", new TableInfo.Column("colorHex", "TEXT", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
+        _columnsPlans.put("targetDate", new TableInfo.Column("targetDate", "INTEGER", false, 0, null, TableInfo.CREATED_FROM_ENTITY));
+        _columnsPlans.put("notes", new TableInfo.Column("notes", "TEXT", false, 0, null, TableInfo.CREATED_FROM_ENTITY));
+        _columnsPlans.put("isAchieved", new TableInfo.Column("isAchieved", "INTEGER", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
+        _columnsPlans.put("achievedAt", new TableInfo.Column("achievedAt", "INTEGER", false, 0, null, TableInfo.CREATED_FROM_ENTITY));
+        _columnsPlans.put("createdAt", new TableInfo.Column("createdAt", "INTEGER", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
+        final HashSet<TableInfo.ForeignKey> _foreignKeysPlans = new HashSet<TableInfo.ForeignKey>(0);
+        final HashSet<TableInfo.Index> _indicesPlans = new HashSet<TableInfo.Index>(0);
+        final TableInfo _infoPlans = new TableInfo("plans", _columnsPlans, _foreignKeysPlans, _indicesPlans);
+        final TableInfo _existingPlans = TableInfo.read(db, "plans");
+        if (!_infoPlans.equals(_existingPlans)) {
+          return new RoomOpenHelper.ValidationResult(false, "plans(com.tikk.app.data.entities.Plan).\n"
+                  + " Expected:\n" + _infoPlans + "\n"
+                  + " Found:\n" + _existingPlans);
+        }
+        final HashMap<String, TableInfo.Column> _columnsPlanMilestones = new HashMap<String, TableInfo.Column>(5);
+        _columnsPlanMilestones.put("id", new TableInfo.Column("id", "INTEGER", true, 1, null, TableInfo.CREATED_FROM_ENTITY));
+        _columnsPlanMilestones.put("planId", new TableInfo.Column("planId", "INTEGER", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
+        _columnsPlanMilestones.put("title", new TableInfo.Column("title", "TEXT", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
+        _columnsPlanMilestones.put("isDone", new TableInfo.Column("isDone", "INTEGER", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
+        _columnsPlanMilestones.put("sortOrder", new TableInfo.Column("sortOrder", "INTEGER", true, 0, null, TableInfo.CREATED_FROM_ENTITY));
+        final HashSet<TableInfo.ForeignKey> _foreignKeysPlanMilestones = new HashSet<TableInfo.ForeignKey>(1);
+        _foreignKeysPlanMilestones.add(new TableInfo.ForeignKey("plans", "CASCADE", "NO ACTION", Arrays.asList("planId"), Arrays.asList("id")));
+        final HashSet<TableInfo.Index> _indicesPlanMilestones = new HashSet<TableInfo.Index>(1);
+        _indicesPlanMilestones.add(new TableInfo.Index("index_plan_milestones_planId", false, Arrays.asList("planId"), Arrays.asList("ASC")));
+        final TableInfo _infoPlanMilestones = new TableInfo("plan_milestones", _columnsPlanMilestones, _foreignKeysPlanMilestones, _indicesPlanMilestones);
+        final TableInfo _existingPlanMilestones = TableInfo.read(db, "plan_milestones");
+        if (!_infoPlanMilestones.equals(_existingPlanMilestones)) {
+          return new RoomOpenHelper.ValidationResult(false, "plan_milestones(com.tikk.app.data.entities.PlanMilestone).\n"
+                  + " Expected:\n" + _infoPlanMilestones + "\n"
+                  + " Found:\n" + _existingPlanMilestones);
+        }
         return new RoomOpenHelper.ValidationResult(true, null);
       }
-    }, "0d219fd01d5f42c9531bdeca3324b3a5", "576b4de7b7bbd130068721ade87b0571");
+    }, "d6be5f1c8ced6a1a99e29b1b9a785554", "ce51e0bd675daf6360b6e219e6cdcf4c");
     final SupportSQLiteOpenHelper.Configuration _sqliteConfig = SupportSQLiteOpenHelper.Configuration.builder(config.context).name(config.name).callback(_openCallback).build();
     final SupportSQLiteOpenHelper _helper = config.sqliteOpenHelperFactory.create(_sqliteConfig);
     return _helper;
@@ -193,7 +242,7 @@ public final class TikkDatabase_Impl extends TikkDatabase {
   protected InvalidationTracker createInvalidationTracker() {
     final HashMap<String, String> _shadowTablesMap = new HashMap<String, String>(0);
     final HashMap<String, Set<String>> _viewTables = new HashMap<String, Set<String>>(0);
-    return new InvalidationTracker(this, _shadowTablesMap, _viewTables, "task_lists","tasks","subtasks","daily_stats");
+    return new InvalidationTracker(this, _shadowTablesMap, _viewTables, "task_lists","tasks","subtasks","daily_stats","plans","plan_milestones");
   }
 
   @Override
@@ -213,6 +262,8 @@ public final class TikkDatabase_Impl extends TikkDatabase {
       _db.execSQL("DELETE FROM `tasks`");
       _db.execSQL("DELETE FROM `subtasks`");
       _db.execSQL("DELETE FROM `daily_stats`");
+      _db.execSQL("DELETE FROM `plans`");
+      _db.execSQL("DELETE FROM `plan_milestones`");
       super.setTransactionSuccessful();
     } finally {
       super.endTransaction();
@@ -234,6 +285,7 @@ public final class TikkDatabase_Impl extends TikkDatabase {
     _typeConvertersMap.put(TaskDao.class, TaskDao_Impl.getRequiredConverters());
     _typeConvertersMap.put(SubtaskDao.class, SubtaskDao_Impl.getRequiredConverters());
     _typeConvertersMap.put(DailyStatDao.class, DailyStatDao_Impl.getRequiredConverters());
+    _typeConvertersMap.put(PlanDao.class, PlanDao_Impl.getRequiredConverters());
     return _typeConvertersMap;
   }
 
@@ -304,6 +356,20 @@ public final class TikkDatabase_Impl extends TikkDatabase {
           _dailyStatDao = new DailyStatDao_Impl(this);
         }
         return _dailyStatDao;
+      }
+    }
+  }
+
+  @Override
+  public PlanDao planDao() {
+    if (_planDao != null) {
+      return _planDao;
+    } else {
+      synchronized(this) {
+        if(_planDao == null) {
+          _planDao = new PlanDao_Impl(this);
+        }
+        return _planDao;
       }
     }
   }

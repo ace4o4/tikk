@@ -14,3 +14,4 @@ data class PlanWithMilestones(
     val orderedMilestones: List<PlanMilestone>
         get() = milestones.sortedBy { it.sortOrder }
 }
+

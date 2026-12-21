@@ -1,5 +1,7 @@
 package com.tikk.app.ui.settings
 
+import android.Manifest
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -36,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.tikk.app.R
@@ -45,6 +48,7 @@ import com.tikk.app.ui.mascot.BloopReaction
 import com.tikk.app.ui.mascot.rememberBloopController
 import com.tikk.app.ui.theme.LocalTikkColors
 import com.tikk.app.ui.theme.ThemeMode
+import com.tikk.app.util.NotificationManagerHelper
 import java.time.LocalDate
 
 @Composable
@@ -56,12 +60,20 @@ fun SettingsScreen(
     onHapticsChange: (Boolean) -> Unit,
     onSoundsChange: (Boolean) -> Unit,
     onReduceMotionChange: (Boolean) -> Unit,
+    onOngoingProgressChange: (Boolean) -> Unit,
+    onEveningNudgeChange: (Boolean) -> Unit,
+    onStreakAtRiskChange: (Boolean) -> Unit,
+    onMorningPlanChange: (Boolean) -> Unit,
+    onMissedTasksChange: (Boolean) -> Unit,
+    onPlanDeadlinesChange: (Boolean) -> Unit,
     onOpenPlayground: () -> Unit,
     onExportBackup: (android.net.Uri) -> Unit,
     onRestoreBackup: (android.net.Uri) -> Unit,
+    onExportCrashLog: (android.net.Uri) -> Unit,
     onClearStatus: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val colors = LocalTikkColors.current
     val snackbarHostState = remember { SnackbarHostState() }
     var nameDraft by remember(uiState.settings.userName) { mutableStateOf(uiState.settings.userName) }
@@ -71,6 +83,18 @@ fun SettingsScreen(
         aboutBloopController.react(BloopReaction.Wave)
     }
 
+    val notifPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { }
+
+    fun ensureNotifPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !NotificationManagerHelper.hasNotificationPermission(context)
+        ) {
+            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri -> if (uri != null) onExportBackup(uri) }
@@ -78,6 +102,10 @@ fun SettingsScreen(
     val restoreLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri -> if (uri != null) onRestoreBackup(uri) }
+
+    val crashLogLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri -> if (uri != null) onExportCrashLog(uri) }
 
     LaunchedEffect(uiState.statusMessage) {
         val msg = uiState.statusMessage ?: return@LaunchedEffect
@@ -138,7 +166,7 @@ fun SettingsScreen(
                 }
             }
 
-            // Grouped iOS-style toggles
+            // Behaviour & Motion
             item {
                 Surface(shape = RoundedCornerShape(20.dp), color = colors.surfaceFlat) {
                     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
@@ -173,7 +201,75 @@ fun SettingsScreen(
                 }
             }
 
-            // Bloop Playground & Backup
+            // Local Notifications (no internet)
+            item {
+                val n = uiState.settings.notifications
+                Surface(shape = RoundedCornerShape(20.dp), color = colors.surfaceFlat) {
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                        AccentSwitchRow(
+                            title = "Today's progress in notifications",
+                            subtitle = "Silent ongoing progress bar",
+                            checked = n.ongoingProgressEnabled,
+                            onCheckedChange = {
+                                if (it) ensureNotifPermission()
+                                onOngoingProgressChange(it)
+                            }
+                        )
+                        HorizontalDivider(color = colors.divider)
+                        AccentSwitchRow(
+                            title = "Evening nudge",
+                            subtitle = "8:00 PM if tasks remain today",
+                            checked = n.eveningNudgeEnabled,
+                            onCheckedChange = {
+                                if (it) ensureNotifPermission()
+                                onEveningNudgeChange(it)
+                            }
+                        )
+                        HorizontalDivider(color = colors.divider)
+                        AccentSwitchRow(
+                            title = "Streak at risk",
+                            subtitle = "9:30 PM if 0 tasks done today",
+                            checked = n.streakAtRiskEnabled,
+                            onCheckedChange = {
+                                if (it) ensureNotifPermission()
+                                onStreakAtRiskChange(it)
+                            }
+                        )
+                        HorizontalDivider(color = colors.divider)
+                        AccentSwitchRow(
+                            title = "Morning plan",
+                            subtitle = "8:00 AM summary of today's tasks",
+                            checked = n.morningPlanEnabled,
+                            onCheckedChange = {
+                                if (it) ensureNotifPermission()
+                                onMorningPlanChange(it)
+                            }
+                        )
+                        HorizontalDivider(color = colors.divider)
+                        AccentSwitchRow(
+                            title = "Missed tasks",
+                            subtitle = "Next morning reminder to reschedule",
+                            checked = n.missedTasksEnabled,
+                            onCheckedChange = {
+                                if (it) ensureNotifPermission()
+                                onMissedTasksChange(it)
+                            }
+                        )
+                        HorizontalDivider(color = colors.divider)
+                        AccentSwitchRow(
+                            title = "Plan deadlines",
+                            subtitle = "7 days, 1 day, and day-of reminders",
+                            checked = n.planDeadlinesEnabled,
+                            onCheckedChange = {
+                                if (it) ensureNotifPermission()
+                                onPlanDeadlinesChange(it)
+                            }
+                        )
+                    }
+                }
+            }
+
+            // Bloop Playground & Backup & Crash Log
             item {
                 Surface(shape = RoundedCornerShape(20.dp), color = colors.surfaceFlat) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -216,6 +312,14 @@ fun SettingsScreen(
                             ) {
                                 Text("Restore")
                             }
+                        }
+
+                        OutlinedButton(
+                            onClick = { crashLogLauncher.launch("tikk-crash-log-${LocalDate.now()}.txt") },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("Export crash log")
                         }
                     }
                 }

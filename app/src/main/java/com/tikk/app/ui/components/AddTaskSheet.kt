@@ -60,6 +60,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.tikk.app.data.entities.TaskList
+import com.tikk.app.ui.icons.AppIcons
+import com.tikk.app.ui.icons.TikkIcon
 import com.tikk.app.ui.mascot.Bloop
 import com.tikk.app.ui.mascot.BloopMood
 import com.tikk.app.ui.mascot.rememberBloopController
@@ -77,6 +79,8 @@ fun AddTaskSheet(
     lists: List<TaskList>,
     initialListId: Long,
     initialDueDate: LocalDate = LocalDate.now(),
+    initialTitle: String = "",
+    onTitleDraftChange: (String) -> Unit = {},
     reduceMotion: Boolean = false,
     onDismiss: () -> Unit,
     onAddTask: (
@@ -95,7 +99,7 @@ fun AddTaskSheet(
     val focusRequester = remember { FocusRequester() }
     val bloopController = rememberBloopController(BloopMood.Waking)
 
-    var title by remember { mutableStateOf("") }
+    var title by remember(initialTitle) { mutableStateOf(initialTitle) }
     var showSubtasks by remember { mutableStateOf(false) }
     var subtaskDraft by remember { mutableStateOf("") }
     val subtasks = remember { mutableStateListOf<String>() }
@@ -217,6 +221,7 @@ fun AddTaskSheet(
                         value = title,
                         onValueChange = {
                             title = it
+                            onTitleDraftChange(it)
                             val lookX = ((it.length.coerceAtMost(24) / 24f) * 2f - 1f)
                             bloopController.setLookTarget(Offset(lookX, 0.7f))
                         },
@@ -356,7 +361,10 @@ fun AddTaskSheet(
                                     selectedListId = list.id
                                     showListPicker = false
                                 },
-                                label = { Text("${list.emoji} ${list.name}") }
+                                leadingIcon = {
+                                    TikkIcon(AppIcons.byKey(list.emoji), modifier = Modifier.size(16.dp))
+                                },
+                                label = { Text(list.name) }
                             )
                         }
                     }

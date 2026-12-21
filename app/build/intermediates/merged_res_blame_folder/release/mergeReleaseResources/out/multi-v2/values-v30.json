@@ -1,10 +1,10 @@
 {
     "logs": [
         {
-            "outputFile": "com.tikk.app-mergeReleaseResources-64:/values-v30/values-v30.xml",
+            "outputFile": "com.tikk.app-mergeReleaseResources-66:/values-v30/values-v30.xml",
             "map": [
                 {
-                    "source": "C:\\Users\\ROG\\.gradle\\caches\\9.7.1\\transforms\\bbbea44c184ef9fc7d33859b673840cb\\transformed\\material3-release\\res\\values-v30\\values-v30.xml",
+                    "source": "C:\\Users\\ROG\\.gradle\\caches\\9.7.1\\transforms\\7e66223cc9f2b194c0d5c5cab9efa205\\transformed\\material3-release\\res\\values-v30\\values-v30.xml",
                     "from": {
                         "startLines": "2",
                         "startColumns": "4",

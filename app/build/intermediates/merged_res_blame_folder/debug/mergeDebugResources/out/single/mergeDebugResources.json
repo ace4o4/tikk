@@ -1,42 +1,226 @@
 [
     {
-        "merged": "com.tikk.app-debug-69:/drawable_ic_launcher_foreground.xml.flat",
-        "source": "com.tikk.app-main-71:/drawable/ic_launcher_foreground.xml"
+        "merged": "com.tikk.app-debug-71:/raw_bloop_pop.wav.flat",
+        "source": "com.tikk.app-main-73:/raw/bloop_pop.wav"
     },
     {
-        "merged": "com.tikk.app-debug-69:/raw_bloop_boop.wav.flat",
-        "source": "com.tikk.app-main-71:/raw/bloop_boop.wav"
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_trophy.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_trophy.xml"
     },
     {
-        "merged": "com.tikk.app-debug-69:/drawable_ic_launcher_monochrome.xml.flat",
-        "source": "com.tikk.app-main-71:/drawable/ic_launcher_monochrome.xml"
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_heart.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_heart.xml"
     },
     {
-        "merged": "com.tikk.app-debug-69:/xml_tikk_widget_info.xml.flat",
-        "source": "com.tikk.app-main-71:/xml/tikk_widget_info.xml"
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_cart.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_cart.xml"
     },
     {
-        "merged": "com.tikk.app-debug-69:/mipmap-anydpi-v26_ic_launcher_round.xml.flat",
-        "source": "com.tikk.app-main-71:/mipmap-anydpi-v26/ic_launcher_round.xml"
+        "merged": "com.tikk.app-debug-71:/drawable_ic_launcher_monochrome.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_launcher_monochrome.xml"
     },
     {
-        "merged": "com.tikk.app-debug-69:/raw_bloop_chime.wav.flat",
-        "source": "com.tikk.app-main-71:/raw/bloop_chime.wav"
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_sparkle.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_sparkle.xml"
     },
     {
-        "merged": "com.tikk.app-debug-69:/drawable_ic_launcher_background.xml.flat",
-        "source": "com.tikk.app-main-71:/drawable/ic_launcher_background.xml"
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_restore.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_restore.xml"
     },
     {
-        "merged": "com.tikk.app-debug-69:/raw_bloop_pop.wav.flat",
-        "source": "com.tikk.app-main-71:/raw/bloop_pop.wav"
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_flag.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_flag.xml"
     },
     {
-        "merged": "com.tikk.app-debug-69:/mipmap-anydpi-v26_ic_launcher.xml.flat",
-        "source": "com.tikk.app-main-71:/mipmap-anydpi-v26/ic_launcher.xml"
+        "merged": "com.tikk.app-debug-71:/xml_tikk_widget_info.xml.flat",
+        "source": "com.tikk.app-main-73:/xml/tikk_widget_info.xml"
     },
     {
-        "merged": "com.tikk.app-debug-69:/drawable_ic_bloop_notification.xml.flat",
-        "source": "com.tikk.app-main-71:/drawable/ic_bloop_notification.xml"
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_search.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_search.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_code.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_code.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_subtask.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_subtask.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_launcher_background.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_launcher_background.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_backup.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_backup.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_edit.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_edit.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_filter.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_filter.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_palette.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_palette.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_note.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_note.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_game_controller.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_game_controller.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_settings.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_settings.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_close.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_close.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_graduation_cap.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_graduation_cap.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_briefcase.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_briefcase.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/mipmap-anydpi-v26_ic_launcher_round.xml.flat",
+        "source": "com.tikk.app-main-73:/mipmap-anydpi-v26/ic_launcher_round.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_drag_handle.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_drag_handle.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_repeat.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_repeat.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_trash.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_trash.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_tag.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_tag.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_target.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_target.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_lock.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_lock.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_plant.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_plant.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_bell.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_bell.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/raw_bloop_chime.wav.flat",
+        "source": "com.tikk.app-main-73:/raw/bloop_chime.wav"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_dumbbell.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_dumbbell.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_clock.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_clock.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_sun.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_sun.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_chart.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_chart.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_bell_off.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_bell_off.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/mipmap-anydpi-v26_ic_launcher.xml.flat",
+        "source": "com.tikk.app-main-73:/mipmap-anydpi-v26/ic_launcher.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_undo.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_undo.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_music.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_music.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_bloop_notification.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_bloop_notification.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_moon.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_moon.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_rocket.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_rocket.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/raw_bloop_boop.wav.flat",
+        "source": "com.tikk.app-main-73:/raw/bloop_boop.wav"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_plus.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_plus.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_mountain.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_mountain.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_list.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_list.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_home.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_home.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_book.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_book.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_folder.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_folder.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_flame.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_flame.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_launcher_foreground.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_launcher_foreground.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_check.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_check.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_star.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_star.xml"
+    },
+    {
+        "merged": "com.tikk.app-debug-71:/drawable_ic_tikk_calendar.xml.flat",
+        "source": "com.tikk.app-main-73:/drawable/ic_tikk_calendar.xml"
     }
 ]

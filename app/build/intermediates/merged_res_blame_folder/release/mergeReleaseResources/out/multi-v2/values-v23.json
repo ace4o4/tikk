@@ -1,10 +1,10 @@
 {
     "logs": [
         {
-            "outputFile": "com.tikk.app-mergeReleaseResources-64:/values-v23/values-v23.xml",
+            "outputFile": "com.tikk.app-mergeReleaseResources-66:/values-v23/values-v23.xml",
             "map": [
                 {
-                    "source": "C:\\Users\\ROG\\.gradle\\caches\\9.7.1\\transforms\\0306556549c7e6734e7202d3243f0081\\transformed\\work-runtime-2.7.1\\res\\values-v23\\values-v23.xml",
+                    "source": "C:\\Users\\ROG\\.gradle\\caches\\9.7.1\\transforms\\b732ec23c788f70396750f94cc90ca0f\\transformed\\work-runtime-2.10.0\\res\\values-v23\\values-v23.xml",
                     "from": {
                         "startLines": "2,3",
                         "startColumns": "4,4",
@@ -14,7 +14,7 @@
                     }
                 },
                 {
-                    "source": "C:\\Users\\ROG\\.gradle\\caches\\9.7.1\\transforms\\50708830781998f9195b7cd72dd85226\\transformed\\glance-appwidget-1.1.1\\res\\values-v23\\values-v23.xml",
+                    "source": "C:\\Users\\ROG\\.gradle\\caches\\9.7.1\\transforms\\a3b02e32b92b47ced3db05d079a7cb4a\\transformed\\glance-appwidget-1.1.1\\res\\values-v23\\values-v23.xml",
                     "from": {
                         "startLines": "2",
                         "startColumns": "4",

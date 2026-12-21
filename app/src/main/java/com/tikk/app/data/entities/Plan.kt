@@ -17,3 +17,4 @@ data class Plan(
     val achievedAt: Long? = null,
     val createdAt: Long = System.currentTimeMillis()
 )
+
