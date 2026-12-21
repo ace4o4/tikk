@@ -556,9 +556,11 @@ fun SettingsScreen(
                     Text("Size: $mb\n\n${rel.releaseNotes}", style = MaterialTheme.typography.bodyMedium)
                     uiState.downloadProgress?.let { prog ->
                         WaterProgressBar(
-                            progress = prog,
-                            height = 8.dp,
-                            reduceMotion = uiState.settings.reduceMotion
+                            level = { prog },
+                            velocity = { 0f },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(8.dp)
                         )
                     }
                 }

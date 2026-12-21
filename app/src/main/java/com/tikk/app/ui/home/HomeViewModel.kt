@@ -11,6 +11,7 @@ import com.tikk.app.data.entities.TaskWithSubtasks
 import com.tikk.app.data.preferences.AppSettings
 import com.tikk.app.domain.ProgressResult
 import com.tikk.app.domain.TaskProgressInput
+import com.tikk.app.ui.components.IslandEvent
 import com.tikk.app.ui.components.WeekCircleState
 import com.tikk.app.ui.components.WeekDayBubble
 import com.tikk.app.util.ReminderScheduler
@@ -397,6 +398,42 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleTaskDone(taskId: Long, isDone: Boolean) {
+        val today = LocalDate.now()
+        val todaySection = uiState.value.weekDays.firstOrNull { it.date == today }
+        val todayAllTasks = todaySection?.let { it.openTasks + it.completedTasks }.orEmpty()
+        val targetItem = todayAllTasks.firstOrNull { it.task.id == taskId }
+        if (targetItem != null && todayAllTasks.isNotEmpty()) {
+            val beforeInputs = todayAllTasks.map {
+                TaskProgressInput(
+                    id = it.task.id,
+                    listId = it.task.listId,
+                    isDone = it.task.isDone,
+                    dueDate = it.task.dueDate,
+                    subtaskDoneStates = it.subtasks.map { s -> s.isDone }
+                )
+            }
+            val afterInputs = todayAllTasks.map {
+                val effectiveDone = if (it.task.id == taskId) isDone else it.task.isDone
+                TaskProgressInput(
+                    id = it.task.id,
+                    listId = it.task.listId,
+                    isDone = effectiveDone,
+                    dueDate = it.task.dueDate,
+                    subtaskDoneStates = if (it.task.id == taskId) it.subtasks.map { effectiveDone } else it.subtasks.map { s -> s.isDone }
+                )
+            }
+            val before = calculator.calculate(beforeInputs).fraction
+            val after = calculator.calculate(afterInputs).fraction
+            app.container.islandController.show(
+                IslandEvent(
+                    title = targetItem.task.title,
+                    fromProgress = before,
+                    toProgress = after,
+                    done = isDone
+                )
+            )
+        }
+
         viewModelScope.launch {
             repository.toggleTaskDone(taskId, isDone)
             if (isDone) {

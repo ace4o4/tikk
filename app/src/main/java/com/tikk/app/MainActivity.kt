@@ -58,6 +58,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -73,14 +74,19 @@ import com.tikk.app.data.preferences.AppSettings
 import com.tikk.app.data.preferences.ResumeSnapshot
 import com.tikk.app.ui.components.AddTaskSheet
 import com.tikk.app.ui.components.GlassBackgroundBlobs
+import com.tikk.app.ui.components.StatusIslandHost
 import com.tikk.app.ui.components.liquidGlass
 import com.tikk.app.ui.home.HomeScreen
 import com.tikk.app.ui.home.HomeViewModel
 import com.tikk.app.ui.icons.AppIcons
 import com.tikk.app.ui.icons.TikkIcon
+import com.tikk.app.ui.mascot.Bloop
+import com.tikk.app.ui.mascot.BloopMood
 import com.tikk.app.ui.mascot.BloopPlaygroundScreen
+import com.tikk.app.ui.mascot.BloopReaction
 import com.tikk.app.ui.mascot.LocalBloopStyle
 import com.tikk.app.ui.mascot.LocalOnDizzyUnlock
+import com.tikk.app.ui.mascot.rememberBloopController
 import com.tikk.app.ui.onboarding.OnboardingScreen
 import com.tikk.app.ui.plans.PlansScreen
 import com.tikk.app.ui.plans.PlansViewModel
@@ -364,6 +370,7 @@ private fun TikkRoot(
     val tabs = listOf(TabRoute.Home, TabRoute.Plans, TabRoute.Stats, TabRoute.Settings)
     val isSelectionMode = currentRoute == TabRoute.Home.route && homeState.selectedTaskIds.isNotEmpty()
     val showBottomBar = currentRoute in tabs.map { it.route } && !isSelectionMode
+    val isDark = LocalTikkColors.current.isDark
 
     Box(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -539,6 +546,32 @@ private fun TikkRoot(
                 }
             }
         }
+
+        StatusIslandHost(
+            controller = app.container.islandController,
+            darkTheme = isDark,
+            reduceMotion = settings.reduceMotion,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .zIndex(10f),
+            bloop = { done ->
+                val miniController = rememberBloopController(if (done) BloopMood.Cheering else BloopMood.Waking)
+                LaunchedEffect(done) {
+                    if (done) {
+                        miniController.setMood(BloopMood.Cheering)
+                        miniController.react(BloopReaction.HappyPop)
+                    } else {
+                        miniController.setMood(BloopMood.Waking)
+                    }
+                }
+                Bloop(
+                    controller = miniController,
+                    size = 36.dp,
+                    showSpeech = false,
+                    reduceMotionOverride = settings.reduceMotion
+                )
+            }
+        )
 
         AnimatedVisibility(
             visible = showBottomBar,

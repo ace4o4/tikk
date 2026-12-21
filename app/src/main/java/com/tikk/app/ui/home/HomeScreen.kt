@@ -68,8 +68,6 @@ import com.tikk.app.ui.components.BoldDaysList
 import com.tikk.app.ui.components.ConfettiOverlay
 import com.tikk.app.ui.components.DayCompleteOverlay
 import com.tikk.app.ui.components.HungryBloopOverlay
-import com.tikk.app.ui.components.StatusIsland
-import com.tikk.app.ui.components.StatusIslandEvent
 import com.tikk.app.ui.components.StreakHeroCard
 import com.tikk.app.ui.components.SunMoonThemeButton
 import com.tikk.app.ui.components.WeekCompleteOverlay
@@ -165,9 +163,6 @@ fun HomeScreen(
             }
         }
     }
-
-    var islandEvent by remember { mutableStateOf<StatusIslandEvent?>(null) }
-    var eventSeq by remember { mutableLongStateOf(0L) }
 
     val bloopController = rememberBloopController(BloopMood.Waking)
     val tickPhrases = stringArrayResource(R.array.bloop_tick_phrases)
@@ -422,28 +417,7 @@ fun HomeScreen(
                         onShiftWeek = onShiftWeek,
                         onAddTaskInline = onAddTaskInline,
                         onToggleTaskDone = { taskId, done ->
-                            val taskTitle = uiState.rollingDays
-                                .flatMap { it.openTasks + it.completedTasks }
-                                .firstOrNull { it.task.id == taskId }?.task?.title ?: "Task"
-                            val wasZeroDoneToday = uiState.todayProgress.doneCount == 0
-                            val willBe100 = done && uiState.todayProgress.totalCount > 0 &&
-                                (uiState.todayProgress.doneCount + 1) >= uiState.todayProgress.totalCount
-
-                            val prevFrac = uiState.todayProgress.fraction
-                            val prevPct = uiState.todayProgress.percentage
-
                             onToggleTaskDone(taskId, done)
-
-                            eventSeq += 1L
-                            islandEvent = StatusIslandEvent(
-                                id = eventSeq,
-                                title = taskTitle,
-                                isDone = done,
-                                isFirstOfDay = done && wasZeroDoneToday,
-                                is100Percent = willBe100,
-                                previousFraction = prevFrac,
-                                previousPct = prevPct
-                            )
 
                             if (done) {
                                 bloopController.react(BloopReaction.HappyPop)
@@ -576,22 +550,6 @@ fun HomeScreen(
                     }
                 }
             }
-        }
-
-        // Status Island (HIDDEN by default, drops from top-centre ONLY on task tick/untick)
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .statusBarsPadding()
-                .padding(top = 6.dp)
-        ) {
-            StatusIsland(
-                streakCount = uiState.currentStreak,
-                todayProgress = uiState.todayProgress,
-                latestEvent = islandEvent,
-                hazeState = hazeState,
-                reduceMotion = uiState.reduceMotion
-            )
         }
 
         // Multi-select liquid-glass action bar at bottom (replaces bottom nav bar)
