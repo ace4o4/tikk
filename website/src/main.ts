@@ -145,6 +145,18 @@ navLinks.forEach((link) => {
 });
 
 // 3. GitHub Releases: Download button, badge, SHA-256, Social proof, Changelog
+const MIN_DISPLAY_VERSION = '1.1.5';
+function isAtLeastVersion(a: string, b: string): boolean {
+  const pa = a.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = b.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const na = pa[i] || 0;
+    const nb = pb[i] || 0;
+    if (na !== nb) return na > nb;
+  }
+  return true;
+}
+
 (async () => {
   const latest = await fetchLatestRelease();
   const dlBtns = document.querySelectorAll<HTMLAnchorElement>('[data-download-apk]');
@@ -152,13 +164,15 @@ navLinks.forEach((link) => {
   const shaEl = document.getElementById('dl-sha');
   const badgeEl = document.getElementById('hero-badge-text');
 
-  if (latest) {
+  if (latest && isAtLeastVersion(latest.version, MIN_DISPLAY_VERSION)) {
     dlBtns.forEach((a) => { a.href = latest.apkUrl; });
     if (metaEl) metaEl.textContent = `Free · ${latest.sizeLabel} · Android 8.0+ · ${latest.tagName}`;
     if (shaEl) shaEl.textContent = latest.sha256 || 'Published in GitHub release notes.';
     if (badgeEl) badgeEl.textContent = `New · ${latest.tagName} — What's new →`;
   } else {
     dlBtns.forEach((a) => { a.href = FALLBACK_APK_URL; });
+    if (metaEl) metaEl.textContent = 'Free · 8 MB · Android 8.0+ · v1.1.5';
+    if (badgeEl) badgeEl.textContent = "New · v1.1.5 — What's new →";
   }
 
   const releases = await fetchAllReleases(10);
