@@ -14,7 +14,7 @@ export interface ReleaseStats {
   releaseCount: number;
 }
 
-export const FALLBACK_APK_URL = 'https://github.com/ace4o4/tikk/releases/latest/download/Tikk.apk';
+export const FALLBACK_APK_URL = 'https://github.com/ace4o4/tikk/releases/download/v1.1.5/Tikk-1.1.5.apk';
 const CACHE_KEY = 'tikk_latest_release_v3';
 const CACHE_TTL_MS = 10 * 60 * 1000;
 
