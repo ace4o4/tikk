@@ -374,27 +374,34 @@ private fun DayAccordionRow(
                 )
 
                 if (displayDone.isNotEmpty()) {
+                    var doneExpanded by remember(day.date) { mutableStateOf(true) }
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Done (${displayDone.size})",
+                        text = if (doneExpanded) "Done (${displayDone.size}) ▾" else "Done (${displayDone.size}) ▸",
                         style = MaterialTheme.typography.labelMedium,
                         color = colors.textSecondary,
-                        modifier = Modifier.padding(start = 8.dp, bottom = 4.dp)
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { doneExpanded = !doneExpanded }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
                     )
-                    displayDone.forEach { item ->
-                        TaskRow(
-                            item = item,
-                            listColorHex = listColorMap[item.task.listId],
-                            hapticsEnabled = hapticsEnabled,
-                            reduceMotion = reduceMotion,
-                            selectionMode = selectionMode,
-                            isSelected = item.task.id in selectedTaskIds,
-                            onToggleSelect = { onToggleSelect(item.task.id) },
-                            onEnterSelection = { onEnterSelection(item.task.id) },
-                            onToggleDone = { done -> onToggleTaskDone(item.task.id, done) },
-                            onDelete = { onDeleteTask(item) },
-                            onClick = { onOpenTaskDetail(item.task.id) }
-                        )
+                    if (doneExpanded) {
+                        displayDone.forEach { item ->
+                            TaskRow(
+                                item = item,
+                                listColorHex = listColorMap[item.task.listId],
+                                hapticsEnabled = hapticsEnabled,
+                                reduceMotion = reduceMotion,
+                                selectionMode = selectionMode,
+                                isSelected = item.task.id in selectedTaskIds,
+                                onToggleSelect = { onToggleSelect(item.task.id) },
+                                onEnterSelection = { onEnterSelection(item.task.id) },
+                                onToggleDone = { done -> onToggleTaskDone(item.task.id, done) },
+                                onDelete = { onDeleteTask(item) },
+                                onClick = { onOpenTaskDetail(item.task.id) },
+                                modifier = Modifier.alpha(0.60f)
+                            )
+                        }
                     }
                 }
             }

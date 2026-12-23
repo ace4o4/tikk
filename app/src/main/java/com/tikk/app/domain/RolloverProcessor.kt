@@ -57,23 +57,13 @@ object RolloverProcessor {
         // 1. Snapshot DailyStat for all past dates (< today) that have tasks BEFORE moving anything
         val existingStatByDate = existingStats.associateBy { it.date }
         val pastDatesWithTasks = allTasks
-            .mapNotNull { item ->
-                val t = item.task
-                if (t.isDone) completedLocalDate(t, zoneId) else t.dueDate
-            }
+            .mapNotNull { it.task.dueDate }
             .filter { it.isBefore(today) }
             .distinct()
 
         val statsToUpsert = mutableListOf<DailyStat>()
         for (pastDate in pastDatesWithTasks) {
-            val dayTasks = allTasks.filter { item ->
-                val t = item.task
-                if (t.isDone) {
-                    completedLocalDate(t, zoneId) == pastDate
-                } else {
-                    t.dueDate == pastDate
-                }
-            }
+            val dayTasks = allTasks.filter { it.task.dueDate == pastDate }
             if (dayTasks.isEmpty()) continue
             val inputs = dayTasks.map {
                 TaskProgressInput(

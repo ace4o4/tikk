@@ -191,14 +191,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
         val zoneId = app.container.clock.zone
 
-        // Completed tasks stay on their completedAt local date; scheduled tasks on dueDate
-        fun effectiveDate(item: TaskWithSubtasks): LocalDate? {
-            val t = item.task
-            if (t.isDone) {
-                return com.tikk.app.domain.RolloverProcessor.completedLocalDate(t, zoneId)
-            }
-            return t.dueDate
-        }
+        // Every task (open or completed) ALWAYS stays on its scheduled dueDate.
+        // completedAt is kept separately only for stats / streak / power-hour timing.
+        fun effectiveDate(item: TaskWithSubtasks): LocalDate? = item.task.dueDate
 
         val tasksByDate = allTasks.mapNotNull { item ->
             effectiveDate(item)?.let { d -> d to item }

@@ -1,4 +1,4 @@
-import"./tikk-C709SUeV.js";import{f as s}from"./github-IKSgfI3l.js";const a=document.getElementById("all-releases");s(20).then(t=>{!a||t.length===0||(a.innerHTML=t.map(e=>`
+import"./tikk-C709SUeV.js";import{f as s}from"./github-DIFAaB2q.js";const a=document.getElementById("all-releases");s(20).then(t=>{!a||t.length===0||(a.innerHTML=t.map(e=>`
         <article class="glass" style="padding:24px;">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
             <strong style="font-size:20px;">${e.tagName}</strong>

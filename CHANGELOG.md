@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.6
+- Fixed: completed tasks disappearing / moving to another day.
+- Every task (open or done) now stays strictly on its scheduled date; completedAt is used only for stats and streak timing.
+- Made the Done (n) group collapsible (expanded by default) with 60% opacity on completed rows.
+
 ## 1.1.5
 - Fixed: week slide animation no longer plays on task create, tick, untick, edit, or delete (now keyed strictly on selected week).
 - Added spring + fade + SizeTransform(clip = false) transition when changing weeks via arrows, "Back to this week", or the week picker.
