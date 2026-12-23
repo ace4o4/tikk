@@ -19,12 +19,24 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      - name: Fix runner DNS resolution
+        run: |
+          sudo resolvectl dns eth0 8.8.8.8 1.1.1.1 8.8.4.4 || {
+            sudo rm -f /etc/resolv.conf
+            printf "nameserver 8.8.8.8\nnameserver 1.1.1.1\n" | sudo tee /etc/resolv.conf > /dev/null
+          }
+          getent hosts google.com
+
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
       - name: Run unit tests and lint
+        env:
+          GRADLE_OPTS: "-Djava.net.preferIPv4Stack=true"
         run: ./gradlew testDebugUnitTest lintDebug --no-daemon
 
       - name: Build AndroidTest APK (migration & UI tests)
+        env:
+          GRADLE_OPTS: "-Djava.net.preferIPv4Stack=true"
         run: ./gradlew assembleDebugAndroidTest --no-daemon
 
