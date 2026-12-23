@@ -187,7 +187,7 @@ function isAtLeastVersion(a: string, b: string): boolean {
       relCountEl.textContent = String(releases.length);
     }
     const clPreview = document.getElementById('changelog-preview');
-    if (clPreview) {
+    if (clPreview && releases.some((r) => isAtLeastVersion(r.version, MIN_DISPLAY_VERSION))) {
       clPreview.innerHTML = releases
         .slice(0, 3)
         .map(

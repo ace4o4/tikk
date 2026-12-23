@@ -107,6 +107,15 @@
     const root = document.getElementById('all-releases');
     fetchAllReleases(20).then((list) => {
       if (!root || list.length === 0) return;
+      const hasLatest = list.some((r) => {
+        const pa = r.version.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+        const pb = [1, 1, 6];
+        for (let i = 0; i < 3; i++) {
+          if ((pa[i] || 0) !== pb[i]) return (pa[i] || 0) > pb[i];
+        }
+        return true;
+      });
+      if (!hasLatest) return;
       root.innerHTML = list.map((r) => `
         <article class="glass" style="padding:24px;">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
