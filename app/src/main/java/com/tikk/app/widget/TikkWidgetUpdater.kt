@@ -11,6 +11,7 @@ object TikkWidgetUpdater {
         CoroutineScope(Dispatchers.IO).launch {
             runCatching {
                 TikkWidget().updateAll(context.applicationContext)
+                ProgressOrbWidget().updateAll(context.applicationContext)
             }
         }
     }

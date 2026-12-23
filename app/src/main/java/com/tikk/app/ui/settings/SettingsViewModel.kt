@@ -8,7 +8,10 @@ import androidx.lifecycle.viewModelScope
 import com.tikk.app.TikkApplication
 import com.tikk.app.data.preferences.AppSettings
 import com.tikk.app.data.preferences.BloopStyle
+import com.tikk.app.data.preferences.EffectsQuality
 import com.tikk.app.data.preferences.RefreshRateMode
+import com.tikk.app.data.preferences.WinterSnowIntensity
+import com.tikk.app.ui.theme.AppThemePalette
 import com.tikk.app.ui.theme.ThemeMode
 import com.tikk.app.util.AppUpdateManager
 import com.tikk.app.util.CrashLogger
@@ -71,11 +74,41 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     )
 
     fun setUserName(name: String) {
-        viewModelScope.launch { preferences.setUserName(name) }
+        viewModelScope.launch {
+            preferences.setUserName(name)
+            if (name.trim().equals("bloop", ignoreCase = true)) {
+                preferences.unlockSecret("name_bloop")
+                statusMessage.value = "Hey, that's MY name!"
+            }
+        }
+    }
+
+    fun setBirthdayMonthDay(mmDd: String?) {
+        viewModelScope.launch { preferences.setBirthdayMonthDay(mmDd) }
     }
 
     fun setThemeMode(mode: ThemeMode) {
         viewModelScope.launch { preferences.setThemeMode(mode) }
+    }
+
+    fun setThemePalette(palette: AppThemePalette) {
+        viewModelScope.launch { preferences.setThemePalette(palette) }
+    }
+
+    fun setCarryOverUnfinishedTasks(enabled: Boolean) {
+        viewModelScope.launch { preferences.setCarryOverUnfinishedTasks(enabled) }
+    }
+
+    fun setWinterSnowIntensity(intensity: WinterSnowIntensity) {
+        viewModelScope.launch { preferences.setWinterSnowIntensity(intensity) }
+    }
+
+    fun setWinterSnowOnCards(enabled: Boolean) {
+        viewModelScope.launch { preferences.setWinterSnowOnCards(enabled) }
+    }
+
+    fun setWinterTiltEffects(enabled: Boolean) {
+        viewModelScope.launch { preferences.setWinterTiltEffects(enabled) }
     }
 
     fun setStreakOnly100Percent(only100: Boolean) {
@@ -161,6 +194,14 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
     fun setRefreshRateMode(mode: RefreshRateMode) {
         viewModelScope.launch { preferences.setRefreshRateMode(mode) }
+    }
+
+    fun setEffectsQuality(quality: EffectsQuality) {
+        viewModelScope.launch { preferences.setEffectsQuality(quality) }
+    }
+
+    fun setNlpTimeDefaults(morning: Int, afternoon: Int, evening: Int, night: Int) {
+        viewModelScope.launch { preferences.setNlpTimeDefaults(morning, afternoon, evening, night) }
     }
 
     fun setBloopStyle(style: BloopStyle) {

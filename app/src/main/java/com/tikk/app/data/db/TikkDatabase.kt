@@ -9,12 +9,15 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.tikk.app.data.dao.DailyStatDao
 import com.tikk.app.data.dao.PlanDao
+import com.tikk.app.data.dao.RecurrenceDao
 import com.tikk.app.data.dao.SubtaskDao
 import com.tikk.app.data.dao.TaskDao
 import com.tikk.app.data.dao.TaskListDao
 import com.tikk.app.data.entities.DailyStat
 import com.tikk.app.data.entities.Plan
 import com.tikk.app.data.entities.PlanMilestone
+import com.tikk.app.data.entities.RecurrenceException
+import com.tikk.app.data.entities.RecurrenceSeries
 import com.tikk.app.data.entities.Subtask
 import com.tikk.app.data.entities.Task
 import com.tikk.app.data.entities.TaskList
@@ -26,9 +29,11 @@ import com.tikk.app.data.entities.TaskList
         Subtask::class,
         DailyStat::class,
         Plan::class,
-        PlanMilestone::class
+        PlanMilestone::class,
+        RecurrenceSeries::class,
+        RecurrenceException::class
     ],
-    version = 3,
+    version = 5,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -38,6 +43,7 @@ abstract class TikkDatabase : RoomDatabase() {
     abstract fun subtaskDao(): SubtaskDao
     abstract fun dailyStatDao(): DailyStatDao
     abstract fun planDao(): PlanDao
+    abstract fun recurrenceDao(): RecurrenceDao
 
     companion object {
         const val TODAY_LIST_ID = 1L
@@ -116,7 +122,67 @@ abstract class TikkDatabase : RoomDatabase() {
             }
         }
 
-        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS recurrence_series (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        uuid TEXT NOT NULL,
+                        listId INTEGER NOT NULL,
+                        title TEXT NOT NULL,
+                        notes TEXT,
+                        priority INTEGER NOT NULL DEFAULT 0,
+                        reminderMinutesOfDay INTEGER,
+                        frequency TEXT NOT NULL,
+                        interval INTEGER NOT NULL DEFAULT 1,
+                        weekdaysMask INTEGER NOT NULL DEFAULT 0,
+                        dayOfMonth INTEGER,
+                        isLastDayOfMonth INTEGER NOT NULL DEFAULT 0,
+                        startDate INTEGER NOT NULL,
+                        endDate INTEGER,
+                        maxOccurrences INTEGER,
+                        afterCompletion INTEGER NOT NULL DEFAULT 0,
+                        isActive INTEGER NOT NULL DEFAULT 1,
+                        createdAt INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        FOREIGN KEY(listId) REFERENCES task_lists(id) ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_recurrence_series_listId ON recurrence_series(listId)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_recurrence_series_uuid ON recurrence_series(uuid)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS recurrence_exceptions (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        uuid TEXT NOT NULL,
+                        seriesId INTEGER NOT NULL,
+                        originalDate INTEGER NOT NULL,
+                        type TEXT NOT NULL,
+                        movedToDate INTEGER,
+                        updatedAt INTEGER NOT NULL,
+                        FOREIGN KEY(seriesId) REFERENCES recurrence_series(id) ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_recurrence_exceptions_seriesId ON recurrence_exceptions(seriesId)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_recurrence_exceptions_uuid ON recurrence_exceptions(uuid)")
+
+                db.execSQL("ALTER TABLE tasks ADD COLUMN recurrenceSeriesId INTEGER")
+                db.execSQL("ALTER TABLE tasks ADD COLUMN occurrenceDate INTEGER")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_tasks_recurrenceSeriesId ON tasks(recurrenceSeriesId)")
+            }
+        }
+
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tasks ADD COLUMN originalDate INTEGER")
+            }
+        }
+
+        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
 
         fun create(context: Context): TikkDatabase {
             return Room.databaseBuilder(

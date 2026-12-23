@@ -21,6 +21,7 @@ import java.util.UUID
         Index(value = ["listId"]),
         Index(value = ["dueDate"]),
         Index(value = ["isDone"]),
+        Index(value = ["recurrenceSeriesId"]),
         Index(value = ["uuid"], unique = true)
     ]
 )
@@ -34,11 +35,14 @@ data class Task(
     val isDone: Boolean = false,
     val completedAt: Long? = null,
     val dueDate: LocalDate? = null,
+    val originalDate: LocalDate? = null,
     val reminderAt: Long? = null,
     val priority: Int = 0,
     val sortOrder: Int = 0,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     val planId: Long? = null,
-    val milestoneId: Long? = null
+    val milestoneId: Long? = null,
+    val recurrenceSeriesId: Long? = null,
+    val occurrenceDate: LocalDate? = null
 )

@@ -87,7 +87,9 @@ data class BackupPayload(
     val plans: List<Plan>,
     val milestones: List<PlanMilestone>,
     val dailyStats: List<DailyStat>,
-    val settings: BackupSettingsPayload
+    val settings: BackupSettingsPayload,
+    val recurrenceSeries: List<com.tikk.app.data.entities.RecurrenceSeries> = emptyList(),
+    val recurrenceExceptions: List<com.tikk.app.data.entities.RecurrenceException> = emptyList()
 )
 
 data class BackupPreview(
@@ -417,11 +419,42 @@ object TikkBackupEngine {
                     put("title", t.title); put("notes", t.notes ?: JSONObject.NULL)
                     put("isDone", t.isDone); put("completedAt", t.completedAt ?: JSONObject.NULL)
                     put("dueDate", t.dueDate?.toString() ?: JSONObject.NULL)
+                    put("originalDate", t.originalDate?.toString() ?: JSONObject.NULL)
                     put("reminderAt", t.reminderAt ?: JSONObject.NULL)
                     put("priority", t.priority); put("sortOrder", t.sortOrder)
                     put("createdAt", t.createdAt); put("updatedAt", t.updatedAt)
                     put("planId", t.planId ?: JSONObject.NULL)
                     put("milestoneId", t.milestoneId ?: JSONObject.NULL)
+                    put("recurrenceSeriesId", t.recurrenceSeriesId ?: JSONObject.NULL)
+                    put("occurrenceDate", t.occurrenceDate?.toString() ?: JSONObject.NULL)
+                })
+            }
+        })
+        put("recurrenceSeries", JSONArray().apply {
+            p.recurrenceSeries.forEach { s ->
+                put(JSONObject().apply {
+                    put("id", s.id); put("uuid", s.uuid); put("listId", s.listId)
+                    put("title", s.title); put("notes", s.notes ?: JSONObject.NULL)
+                    put("priority", s.priority); put("reminderMinutesOfDay", s.reminderMinutesOfDay ?: JSONObject.NULL)
+                    put("frequency", s.frequency.name); put("interval", s.interval)
+                    put("weekdaysMask", s.weekdaysMask); put("dayOfMonth", s.dayOfMonth ?: JSONObject.NULL)
+                    put("isLastDayOfMonth", s.isLastDayOfMonth)
+                    put("startDate", s.startDate.toString())
+                    put("endDate", s.endDate?.toString() ?: JSONObject.NULL)
+                    put("maxOccurrences", s.maxOccurrences ?: JSONObject.NULL)
+                    put("afterCompletion", s.afterCompletion)
+                    put("isActive", s.isActive); put("createdAt", s.createdAt); put("updatedAt", s.updatedAt)
+                })
+            }
+        })
+        put("recurrenceExceptions", JSONArray().apply {
+            p.recurrenceExceptions.forEach { ex ->
+                put(JSONObject().apply {
+                    put("id", ex.id); put("uuid", ex.uuid); put("seriesId", ex.seriesId)
+                    put("originalDate", ex.originalDate.toString())
+                    put("type", ex.type.name)
+                    put("movedToDate", ex.movedToDate?.toString() ?: JSONObject.NULL)
+                    put("updatedAt", ex.updatedAt)
                 })
             }
         })
@@ -523,13 +556,16 @@ object TikkBackupEngine {
                 isDone = o.getBoolean("isDone"),
                 completedAt = if (o.isNull("completedAt")) null else o.optLong("completedAt"),
                 dueDate = parseDateField(o, "dueDate"),
+                originalDate = parseDateField(o, "originalDate"),
                 reminderAt = if (o.isNull("reminderAt")) null else o.optLong("reminderAt"),
                 priority = o.optInt("priority", 0),
                 sortOrder = o.optInt("sortOrder", i),
                 createdAt = o.optLong("createdAt", System.currentTimeMillis()),
                 updatedAt = o.optLong("updatedAt", System.currentTimeMillis()),
                 planId = if (o.isNull("planId")) null else o.optLong("planId"),
-                milestoneId = if (o.isNull("milestoneId")) null else o.optLong("milestoneId")
+                milestoneId = if (o.isNull("milestoneId")) null else o.optLong("milestoneId"),
+                recurrenceSeriesId = if (o.isNull("recurrenceSeriesId")) null else o.optLong("recurrenceSeriesId"),
+                occurrenceDate = parseDateField(o, "occurrenceDate")
             )
         }
 
@@ -617,7 +653,65 @@ object TikkBackupEngine {
             bloopStyle = sObj?.optString("bloopStyle", "CLASSIC") ?: "CLASSIC"
         )
 
-        return BackupPayload(lists, tasks, subtasks, plans, milestones, stats, settings)
+        val seriesArr = root.optJSONArray("recurrenceSeries") ?: JSONArray()
+        val recurrenceSeries = (0 until seriesArr.length()).mapNotNull { i ->
+            val o = seriesArr.getJSONObject(i)
+            val startDate = parseDateField(o, "startDate") ?: return@mapNotNull null
+            val freq = runCatching {
+                com.tikk.app.data.entities.RecurrenceFrequency.valueOf(o.optString("frequency", "DAILY"))
+            }.getOrDefault(com.tikk.app.data.entities.RecurrenceFrequency.DAILY)
+            com.tikk.app.data.entities.RecurrenceSeries(
+                id = o.getLong("id"),
+                uuid = o.optString("uuid", UUID.randomUUID().toString()),
+                listId = o.getLong("listId"),
+                title = o.getString("title"),
+                notes = if (o.isNull("notes")) null else o.optString("notes"),
+                priority = o.optInt("priority", 0),
+                reminderMinutesOfDay = if (o.isNull("reminderMinutesOfDay")) null else o.optInt("reminderMinutesOfDay"),
+                frequency = freq,
+                interval = o.optInt("interval", 1),
+                weekdaysMask = o.optInt("weekdaysMask", 0),
+                dayOfMonth = if (o.isNull("dayOfMonth")) null else o.optInt("dayOfMonth"),
+                isLastDayOfMonth = o.optBoolean("isLastDayOfMonth", false),
+                startDate = startDate,
+                endDate = parseDateField(o, "endDate"),
+                maxOccurrences = if (o.isNull("maxOccurrences")) null else o.optInt("maxOccurrences"),
+                afterCompletion = o.optBoolean("afterCompletion", false),
+                isActive = o.optBoolean("isActive", true),
+                createdAt = o.optLong("createdAt", System.currentTimeMillis()),
+                updatedAt = o.optLong("updatedAt", System.currentTimeMillis())
+            )
+        }
+
+        val exArr = root.optJSONArray("recurrenceExceptions") ?: JSONArray()
+        val recurrenceExceptions = (0 until exArr.length()).mapNotNull { i ->
+            val o = exArr.getJSONObject(i)
+            val origDate = parseDateField(o, "originalDate") ?: return@mapNotNull null
+            val type = runCatching {
+                com.tikk.app.data.entities.RecurrenceExceptionType.valueOf(o.optString("type", "SKIPPED"))
+            }.getOrDefault(com.tikk.app.data.entities.RecurrenceExceptionType.SKIPPED)
+            com.tikk.app.data.entities.RecurrenceException(
+                id = o.getLong("id"),
+                uuid = o.optString("uuid", UUID.randomUUID().toString()),
+                seriesId = o.getLong("seriesId"),
+                originalDate = origDate,
+                type = type,
+                movedToDate = parseDateField(o, "movedToDate"),
+                updatedAt = o.optLong("updatedAt", System.currentTimeMillis())
+            )
+        }
+
+        return BackupPayload(
+            lists = lists,
+            tasks = tasks,
+            subtasks = subtasks,
+            plans = plans,
+            milestones = milestones,
+            dailyStats = stats,
+            settings = settings,
+            recurrenceSeries = recurrenceSeries,
+            recurrenceExceptions = recurrenceExceptions
+        )
     }
 
     private fun sha256Hex(bytes: ByteArray): String {

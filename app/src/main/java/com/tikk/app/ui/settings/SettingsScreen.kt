@@ -6,9 +6,18 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,8 +30,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -59,7 +72,10 @@ import androidx.compose.ui.unit.dp
 import com.tikk.app.BuildConfig
 import com.tikk.app.R
 import com.tikk.app.data.preferences.BloopStyle
+import com.tikk.app.data.preferences.EffectsQuality
 import com.tikk.app.data.preferences.RefreshRateMode
+import com.tikk.app.data.preferences.WinterSnowIntensity
+import com.tikk.app.ui.theme.AppThemePalette
 import com.tikk.app.ui.components.HarishSignatureOverlay
 import com.tikk.app.ui.components.WaterProgressBar
 import com.tikk.app.ui.icons.AppIcons
@@ -101,6 +117,15 @@ fun SettingsScreen(
     onDismissUpdate: () -> Unit = {},
     maxRefreshRateHz: Int = 60,
     onRefreshRateModeChange: (RefreshRateMode) -> Unit = {},
+    onEffectsQualityChange: (EffectsQuality) -> Unit = {},
+    onThemePaletteChange: (AppThemePalette) -> Unit = {},
+    onWinterSnowIntensityChange: (WinterSnowIntensity) -> Unit = {},
+    onWinterSnowOnCardsChange: (Boolean) -> Unit = {},
+    onWinterTiltEffectsChange: (Boolean) -> Unit = {},
+    onNlpTimeDefaultsChange: (Int, Int, Int, Int) -> Unit = { _, _, _, _ -> },
+    onCarryOverChange: (Boolean) -> Unit = {},
+    onOpenDebugTasks: () -> Unit = {},
+    onBirthdayChange: (String?) -> Unit = {},
     onBloopStyleChange: (BloopStyle) -> Unit = {},
     onUnlockHarishSecret: () -> Unit = {},
     onOpenPlayground: () -> Unit,
@@ -216,6 +241,36 @@ fun SettingsScreen(
                         }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = uiState.settings.birthdayMonthDay != null,
+                                onClick = {
+                                    val today = java.time.LocalDate.now()
+                                    android.app.DatePickerDialog(
+                                        context,
+                                        { _, _, month, day ->
+                                            val mmDd = String.format("%02d-%02d", month + 1, day)
+                                            onBirthdayChange(mmDd)
+                                        },
+                                        today.year,
+                                        today.monthValue - 1,
+                                        today.dayOfMonth
+                                    ).show()
+                                },
+                                label = {
+                                    Text(
+                                        uiState.settings.birthdayMonthDay?.let { "Birthday: $it" }
+                                            ?: "Set birthday (optional)"
+                                    )
+                                }
+                            )
+                            if (uiState.settings.birthdayMonthDay != null) {
+                                TextButton(onClick = { onBirthdayChange(null) }) {
+                                    Text("Clear")
+                                }
+                            }
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             ThemeMode.entries.forEach { mode ->
                                 FilterChip(
                                     selected = uiState.settings.themeMode == mode,
@@ -253,6 +308,200 @@ fun SettingsScreen(
                             )
                         }
 
+                        HorizontalDivider(color = colors.divider)
+
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Themes", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+                            androidx.compose.foundation.lazy.LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                items(AppThemePalette.entries.size) { idx ->
+                                    val palette = AppThemePalette.entries[idx]
+                                    val selected = uiState.settings.themePalette == palette
+                                    val previewColors = com.tikk.app.ui.theme.paletteColorsFor(palette, colors.isDark)
+                                    val interaction = remember { MutableInteractionSource() }
+                                    val pressed by interaction.collectIsPressedAsState()
+                                    val cardScale by animateFloatAsState(
+                                        targetValue = if (pressed) 0.94f else 1f,
+                                        animationSpec = spring(dampingRatio = 0.65f, stiffness = 400f),
+                                        label = "themeCardScale"
+                                    )
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier
+                                            .width(88.dp)
+                                            .graphicsLayer {
+                                                scaleX = cardScale
+                                                scaleY = cardScale
+                                            }
+                                            .clip(RoundedCornerShape(18.dp))
+                                            .background(previewColors.background)
+                                            .border(
+                                                width = if (selected) 2.5.dp else 1.dp,
+                                                color = if (selected) previewColors.accent else previewColors.divider,
+                                                shape = RoundedCornerShape(18.dp)
+                                            )
+                                            .selectable(
+                                                selected = selected,
+                                                interactionSource = interaction,
+                                                indication = null,
+                                                role = Role.RadioButton,
+                                                onClick = { onThemePaletteChange(palette) }
+                                            )
+                                            .padding(8.dp)
+                                    ) {
+                                        // Draw-only mini preview: glass card + accent + mini Bloop
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(56.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(previewColors.surfaceFlat)
+                                                .border(1.dp, previewColors.divider, RoundedCornerShape(12.dp))
+                                                .padding(6.dp)
+                                        ) {
+                                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                                // Mini Bloop silhouette
+                                                drawCircle(
+                                                    color = previewColors.accent.copy(alpha = 0.85f),
+                                                    radius = size.minDimension * 0.28f,
+                                                    center = androidx.compose.ui.geometry.Offset(size.width * 0.3f, size.height * 0.52f)
+                                                )
+                                                // Mini accent pill bar
+                                                drawRoundRect(
+                                                    color = previewColors.accent,
+                                                    topLeft = androidx.compose.ui.geometry.Offset(size.width * 0.56f, size.height * 0.36f),
+                                                    size = androidx.compose.ui.geometry.Size(size.width * 0.34f, size.height * 0.24f),
+                                                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(6f, 6f)
+                                                )
+                                            }
+                                            if (selected) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .size(16.dp)
+                                                        .clip(CircleShape)
+                                                        .background(previewColors.accent),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    TikkIcon(AppIcons.Check, tint = Color.White, modifier = Modifier.size(10.dp))
+                                                }
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Text(
+                                            text = palette.label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = previewColors.textPrimary,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                            if (uiState.settings.themePalette == AppThemePalette.WINTER) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text("Snow intensity", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    WinterSnowIntensity.entries.forEach { level ->
+                                        FilterChip(
+                                            selected = uiState.settings.winterSnowIntensity == level,
+                                            onClick = { onWinterSnowIntensityChange(level) },
+                                            label = { Text(level.label) }
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("Snow on cards", style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
+                                    Switch(
+                                        checked = uiState.settings.winterSnowOnCards,
+                                        onCheckedChange = onWinterSnowOnCardsChange
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("Tilt effects", style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
+                                    Switch(
+                                        checked = uiState.settings.winterTiltEffects,
+                                        onCheckedChange = onWinterTiltEffectsChange
+                                    )
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(color = colors.divider)
+
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Effects quality", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                EffectsQuality.entries.forEach { quality ->
+                                    FilterChip(
+                                        selected = uiState.settings.effectsQuality == quality,
+                                        onClick = { onEffectsQualityChange(quality) },
+                                        label = { Text(quality.label) }
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "Auto lowers snow and wave detail if frame times drop",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textSecondary
+                            )
+                        }
+
+                        HorizontalDivider(color = colors.divider)
+
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Smart input times", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+                            Text(
+                                text = "Defaults for \"morning\", \"afternoon\", \"evening\", \"night\"",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textSecondary
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(
+                                    selected = false,
+                                    onClick = {
+                                        val next = if (uiState.settings.nlpMorningHour >= 10) 7 else uiState.settings.nlpMorningHour + 1
+                                        onNlpTimeDefaultsChange(next, uiState.settings.nlpAfternoonHour, uiState.settings.nlpEveningHour, uiState.settings.nlpNightHour)
+                                    },
+                                    label = { Text("Morning ${uiState.settings.nlpMorningHour}:00") }
+                                )
+                                FilterChip(
+                                    selected = false,
+                                    onClick = {
+                                        val next = if (uiState.settings.nlpAfternoonHour >= 16) 12 else uiState.settings.nlpAfternoonHour + 1
+                                        onNlpTimeDefaultsChange(uiState.settings.nlpMorningHour, next, uiState.settings.nlpEveningHour, uiState.settings.nlpNightHour)
+                                    },
+                                    label = { Text("Afternoon ${uiState.settings.nlpAfternoonHour}:00") }
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(
+                                    selected = false,
+                                    onClick = {
+                                        val next = if (uiState.settings.nlpEveningHour >= 20) 17 else uiState.settings.nlpEveningHour + 1
+                                        onNlpTimeDefaultsChange(uiState.settings.nlpMorningHour, uiState.settings.nlpAfternoonHour, next, uiState.settings.nlpNightHour)
+                                    },
+                                    label = { Text("Evening ${uiState.settings.nlpEveningHour}:00") }
+                                )
+                                FilterChip(
+                                    selected = false,
+                                    onClick = {
+                                        val next = if (uiState.settings.nlpNightHour >= 23) 20 else uiState.settings.nlpNightHour + 1
+                                        onNlpTimeDefaultsChange(uiState.settings.nlpMorningHour, uiState.settings.nlpAfternoonHour, uiState.settings.nlpEveningHour, next)
+                                    },
+                                    label = { Text("Night ${uiState.settings.nlpNightHour}:00") }
+                                )
+                            }
+                        }
+
                         if ("crown_bloop" in uiState.settings.unlockedSecrets) {
                             HorizontalDivider(color = colors.divider)
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -277,6 +526,8 @@ fun SettingsScreen(
                 SectionLabel("Tasks, Streak & Motion")
                 Surface(shape = RoundedCornerShape(20.dp), color = colors.surfaceFlat) {
                     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                        AccentSwitchRow("Carry over unfinished tasks", "Automatically move past unfinished tasks to today", uiState.settings.carryOverUnfinishedTasks, onCarryOverChange)
+                        HorizontalDivider(color = colors.divider)
                         AccentSwitchRow("Only count 100% days", "Require all tasks done to extend streak", uiState.settings.streakOnly100Percent, onStreakRuleChange)
                         HorizontalDivider(color = colors.divider)
                         AccentSwitchRow("Haptic feedback", "Soft tick on completion", uiState.settings.hapticsEnabled, onHapticsChange)
@@ -284,6 +535,18 @@ fun SettingsScreen(
                         AccentSwitchRow("Bloop sounds", "Gentle pop, boop, and chime", uiState.settings.soundsEnabled, onSoundsChange)
                         HorizontalDivider(color = colors.divider)
                         AccentSwitchRow("Reduce motion", "Disable waves, bouncing, and particles", uiState.settings.reduceMotion, onReduceMotionChange)
+                    }
+                }
+            }
+
+            if (BuildConfig.DEBUG) {
+                item {
+                    OutlinedButton(
+                        onClick = onOpenDebugTasks,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text("Debug: Task DB Inspector")
                     }
                 }
             }
@@ -528,7 +791,7 @@ fun SettingsScreen(
                         if (uiState.settings.unlockedSecrets.isNotEmpty()) {
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Secrets found: ${uiState.settings.unlockedSecrets.size}/3",
+                                text = "Secrets found: ${minOf(uiState.settings.unlockedSecrets.size, 10)}/10",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = colors.accent
                             )

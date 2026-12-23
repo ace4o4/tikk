@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 96" fill="none">
+  <path id="signature" d="M 22 72 C 28 40 34 18 38 14 C 36 32 30 58 26 74 M 24 48 C 38 44 50 42 58 38 C 56 24 62 14 66 16 C 62 34 56 56 54 70 C 58 60 68 50 76 52 C 80 54 74 66 82 66 C 90 66 98 54 104 50 C 100 58 98 66 106 66 C 114 66 120 52 124 46 C 126 54 124 66 130 66 C 138 66 144 52 148 46 C 150 56 148 66 154 66 C 162 66 166 54 168 48 C 170 56 170 66 176 66 C 184 66 190 52 194 48 C 198 56 192 68 186 70 C 180 70 188 58 202 54 C 210 50 214 36 218 18 C 214 38 210 58 208 68 C 214 56 224 48 232 50 C 238 52 232 66 242 66 C 254 66 274 60 300 56" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path id="idot" d="M 171 32 C 172 30 175 30 175 33 C 175 35 171 35 171 32 Z" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
+

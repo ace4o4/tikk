@@ -15,6 +15,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -59,6 +60,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tikk.app.data.entities.TaskWithSubtasks
+import com.tikk.app.ui.icons.AppIcons
+import com.tikk.app.ui.icons.TikkIcon
 import com.tikk.app.ui.theme.DangerRed
 import com.tikk.app.ui.theme.LocalTikkColors
 import kotlinx.coroutines.launch
@@ -320,15 +323,14 @@ fun TaskRow(
                 isSelected = isSelected
             )
 
-            Text(
-                text = task.title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = colors.textPrimary.copy(alpha = textAlpha),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .weight(1f)
-                    .drawWithContent {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = task.title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.textPrimary.copy(alpha = textAlpha),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.drawWithContent {
                         drawContent()
                         if (strikeProgress > 0.01f) {
                             val y = size.height * 0.52f
@@ -341,13 +343,35 @@ fun TaskRow(
                             )
                         }
                     }
-            )
+                )
+                if (!task.isDone) {
+                    val carryLabel = com.tikk.app.domain.RolloverProcessor.formatCarryOverLabel(
+                        originalDate = task.originalDate,
+                        today = java.time.LocalDate.now()
+                    )
+                    if (carryLabel != null) {
+                        Text(
+                            text = carryLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.textSecondary
+                        )
+                    }
+                }
+            }
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.padding(start = 8.dp, end = 4.dp)
             ) {
+                if (task.recurrenceSeriesId != null) {
+                    TikkIcon(
+                        resId = AppIcons.Repeat,
+                        tint = colors.accent,
+                        modifier = Modifier.size(14.dp),
+                        contentDescription = "Recurring task"
+                    )
+                }
                 if (subtasks.isNotEmpty()) {
                     Text(
                         text = "$doneSubtasks/${subtasks.size}",

@@ -6,11 +6,17 @@ import com.tikk.app.data.entities.DailyStat
 import com.tikk.app.data.entities.Plan
 import com.tikk.app.data.entities.PlanMilestone
 import com.tikk.app.data.entities.PlanWithMilestones
+import com.tikk.app.data.entities.RecurrenceException
+import com.tikk.app.data.entities.RecurrenceExceptionType
+import com.tikk.app.data.entities.RecurrenceFrequency
+import com.tikk.app.data.entities.RecurrenceScope
+import com.tikk.app.data.entities.RecurrenceSeries
 import com.tikk.app.data.entities.Subtask
 import com.tikk.app.data.entities.Task
 import com.tikk.app.data.entities.TaskList
 import com.tikk.app.data.entities.TaskWithSubtasks
 import com.tikk.app.domain.ProgressCalculator
+import com.tikk.app.domain.RecurrenceEngine
 import com.tikk.app.domain.TaskProgressInput
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -26,6 +32,7 @@ class TikkRepository(
     private val subtaskDao = db.subtaskDao()
     private val dailyStatDao = db.dailyStatDao()
     private val planDao = db.planDao()
+    private val recurrenceDao = db.recurrenceDao()
 
     fun observeLists(): Flow<List<TaskList>> = listDao.observeAll()
 
@@ -159,10 +166,14 @@ class TikkRepository(
     }
 
     suspend fun toggleTaskDone(taskId: Long, isDone: Boolean) = withContext(Dispatchers.IO) {
+        var seriesIdToRefresh: Long? = null
         db.withTransaction {
             val current = taskDao.getById(taskId) ?: return@withTransaction
             val now = if (isDone) System.currentTimeMillis() else null
-            taskDao.update(current.copy(isDone = isDone, completedAt = now))
+            taskDao.update(current.copy(isDone = isDone, completedAt = now, updatedAt = System.currentTimeMillis()))
+            if (isDone && current.recurrenceSeriesId != null) {
+                seriesIdToRefresh = current.recurrenceSeriesId
+            }
             val subtasks = subtaskDao.getForTask(taskId)
             if (subtasks.isNotEmpty()) {
                 subtaskDao.setAllDoneForTask(taskId, isDone)
@@ -175,6 +186,10 @@ class TikkRepository(
                     checkPlanAchieved(milestone.planId)
                 }
             }
+        }
+        if (seriesIdToRefresh != null) {
+            val today = LocalDate.now()
+            materializeRecurrences(today.minusDays(7), today.plusDays(14))
         }
         recordTodaySnapshot()
     }
@@ -436,15 +451,139 @@ class TikkRepository(
     suspend fun getAllDailyStats(): List<DailyStat> =
         withContext(Dispatchers.IO) { dailyStatDao.getAll() }
 
+    suspend fun getAllRecurrenceSeries(): List<RecurrenceSeries> =
+        withContext(Dispatchers.IO) { recurrenceDao.getAllSeries() }
+
+    suspend fun getAllRecurrenceExceptions(): List<RecurrenceException> =
+        withContext(Dispatchers.IO) { recurrenceDao.getAllExceptions() }
+
+    suspend fun createRecurringSeries(
+        series: RecurrenceSeries,
+        windowStart: LocalDate = LocalDate.now().minusDays(7),
+        windowEnd: LocalDate = LocalDate.now().plusDays(14)
+    ): Long = withContext(Dispatchers.IO) {
+        val id = recurrenceDao.insertSeries(series)
+        materializeRecurrences(windowStart, windowEnd)
+        id
+    }
+
+    suspend fun materializeRecurrences(
+        windowStart: LocalDate,
+        windowEnd: LocalDate
+    ) = withContext(Dispatchers.IO) {
+        val activeSeries = recurrenceDao.getActiveSeries()
+        if (activeSeries.isEmpty()) return@withContext
+        val allTasks = taskDao.getAllWithSubtasks().map { it.task }
+        val allExceptions = recurrenceDao.getAllExceptions().groupBy { it.seriesId }
+
+        db.withTransaction {
+            for (series in activeSeries) {
+                val seriesTasks = allTasks.filter { it.recurrenceSeriesId == series.id }
+                val existingDates = seriesTasks.mapNotNull { it.occurrenceDate ?: it.dueDate }.toSet()
+                val lastCompletedDate = seriesTasks
+                    .filter { it.isDone }
+                    .mapNotNull { it.occurrenceDate ?: it.dueDate }
+                    .maxOrNull()
+                val dates = RecurrenceEngine.generateOccurrences(
+                    series = series,
+                    windowStart = windowStart,
+                    windowEnd = windowEnd,
+                    exceptions = allExceptions[series.id].orEmpty(),
+                    lastCompletedDate = lastCompletedDate
+                )
+                for (date in dates) {
+                    if (date !in existingDates) {
+                        val reminderAt = series.reminderMinutesOfDay?.let { mins ->
+                            date.atTime(mins / 60, mins % 60)
+                                .atZone(java.time.ZoneId.systemDefault())
+                                .toInstant()
+                                .toEpochMilli()
+                        }
+                        val nextOrder = (taskDao.getMaxSortOrder(series.listId) ?: -1) + 1
+                        taskDao.insert(
+                            Task(
+                                listId = series.listId,
+                                title = series.title,
+                                notes = series.notes,
+                                dueDate = date,
+                                reminderAt = reminderAt,
+                                priority = series.priority,
+                                sortOrder = nextOrder,
+                                recurrenceSeriesId = series.id,
+                                occurrenceDate = date
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    suspend fun deleteRecurringTask(task: Task, scope: RecurrenceScope) = withContext(Dispatchers.IO) {
+        val seriesId = task.recurrenceSeriesId
+        if (seriesId == null || scope == RecurrenceScope.THIS_ONLY) {
+            db.withTransaction {
+                if (seriesId != null) {
+                    val orig = task.occurrenceDate ?: task.dueDate
+                    if (orig != null) {
+                        recurrenceDao.insertException(
+                            RecurrenceException(
+                                seriesId = seriesId,
+                                originalDate = orig,
+                                type = RecurrenceExceptionType.SKIPPED
+                            )
+                        )
+                    }
+                }
+                taskDao.deleteById(task.id)
+            }
+        } else if (scope == RecurrenceScope.THIS_AND_FUTURE) {
+            val pivot = task.occurrenceDate ?: task.dueDate ?: LocalDate.now()
+            db.withTransaction {
+                val series = recurrenceDao.getSeriesById(seriesId)
+                if (series != null) {
+                    recurrenceDao.updateSeries(
+                        series.copy(
+                            endDate = pivot.minusDays(1),
+                            isActive = !pivot.minusDays(1).isBefore(series.startDate),
+                            updatedAt = System.currentTimeMillis()
+                        )
+                    )
+                }
+                val toDelete = taskDao.getAllWithSubtasks()
+                    .map { it.task }
+                    .filter { t ->
+                        t.recurrenceSeriesId == seriesId &&
+                            !t.isDone &&
+                            (t.occurrenceDate ?: t.dueDate)?.let { !it.isBefore(pivot) } == true
+                    }
+                toDelete.forEach { taskDao.deleteById(it.id) }
+            }
+        } else {
+            db.withTransaction {
+                val toDelete = taskDao.getAllWithSubtasks()
+                    .map { it.task }
+                    .filter { it.recurrenceSeriesId == seriesId && !it.isDone }
+                toDelete.forEach { taskDao.deleteById(it.id) }
+                recurrenceDao.deleteSeriesById(seriesId)
+            }
+        }
+        recordTodaySnapshot()
+    }
+
     suspend fun replaceAllData(
         lists: List<TaskList>,
         tasks: List<Task>,
         subtasks: List<Subtask>,
         stats: List<DailyStat>,
         plans: List<Plan> = emptyList(),
-        milestones: List<PlanMilestone> = emptyList()
+        milestones: List<PlanMilestone> = emptyList(),
+        recurrenceSeries: List<RecurrenceSeries> = emptyList(),
+        recurrenceExceptions: List<RecurrenceException> = emptyList()
     ) = withContext(Dispatchers.IO) {
         db.withTransaction {
+            recurrenceDao.deleteAllExceptions()
+            recurrenceDao.deleteAllSeries()
             subtaskDao.deleteAll()
             taskDao.deleteAll()
             listDao.deleteAll()
@@ -453,6 +592,8 @@ class TikkRepository(
             planDao.deleteAllPlans()
 
             listDao.insertAll(lists)
+            if (recurrenceSeries.isNotEmpty()) recurrenceDao.insertAllSeries(recurrenceSeries)
+            if (recurrenceExceptions.isNotEmpty()) recurrenceDao.insertAllExceptions(recurrenceExceptions)
             taskDao.insertAll(tasks)
             subtaskDao.insertAll(subtasks)
             dailyStatDao.insertAll(stats)
@@ -469,9 +610,13 @@ class TikkRepository(
         incomingSubtasks: List<Subtask>,
         incomingStats: List<DailyStat>,
         incomingPlans: List<Plan>,
-        incomingMilestones: List<PlanMilestone>
+        incomingMilestones: List<PlanMilestone>,
+        incomingSeries: List<RecurrenceSeries> = emptyList(),
+        incomingExceptions: List<RecurrenceException> = emptyList()
     ) = withContext(Dispatchers.IO) {
         db.withTransaction {
+            if (incomingSeries.isNotEmpty()) recurrenceDao.insertAllSeries(incomingSeries)
+            if (incomingExceptions.isNotEmpty()) recurrenceDao.insertAllExceptions(incomingExceptions)
             // Merge lists by uuid (newer updatedAt wins)
             val existingLists = listDao.getAll().associateBy { it.uuid }.toMutableMap()
             val listIdMap = mutableMapOf<Long, Long>()
@@ -572,6 +717,38 @@ class TikkRepository(
 
     suspend fun hasUserTasks(): Boolean = withContext(Dispatchers.IO) {
         taskDao.getAllWithSubtasks().isNotEmpty()
+    }
+
+    suspend fun performDayRollover(
+        clock: java.time.Clock = java.time.Clock.systemDefaultZone(),
+        carryOverEnabled: Boolean = true
+    ) = withContext(Dispatchers.IO) {
+        val allTasks = taskDao.getAllWithSubtasks()
+        val existingStats = dailyStatDao.getAll()
+        val plan = com.tikk.app.domain.RolloverProcessor.computeRollover(
+            allTasks = allTasks,
+            existingStats = existingStats,
+            clock = clock,
+            carryOverEnabled = carryOverEnabled,
+            calculator = progressCalculator
+        )
+        if (plan.statsToUpsert.isEmpty() &&
+            plan.tasksToUpdate.isEmpty() &&
+            plan.recurringExceptionsToInsert.isEmpty() &&
+            plan.staleRecurringTaskIdsToDelete.isEmpty()
+        ) {
+            return@withContext
+        }
+        db.withTransaction {
+            plan.statsToUpsert.forEach { dailyStatDao.upsert(it) }
+            if (plan.tasksToUpdate.isNotEmpty()) {
+                taskDao.updateAll(plan.tasksToUpdate)
+            }
+            if (plan.recurringExceptionsToInsert.isNotEmpty()) {
+                recurrenceDao.insertAllExceptions(plan.recurringExceptionsToInsert)
+            }
+            plan.staleRecurringTaskIdsToDelete.forEach { taskDao.deleteById(it) }
+        }
     }
 
     suspend fun recordTodaySnapshot(today: LocalDate = LocalDate.now()) = withContext(Dispatchers.IO) {

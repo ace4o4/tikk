@@ -51,6 +51,8 @@ object BackupManager {
         val plans = plansWithMs.map { it.plan }
         val milestones = plansWithMs.flatMap { it.milestones }
         val stats = repository.getAllDailyStats()
+        val series = repository.getAllRecurrenceSeries()
+        val exceptions = repository.getAllRecurrenceExceptions()
 
         val streak = TikkBackupEngine.recomputeStreakFromHistory(
             stats = stats,
@@ -73,7 +75,9 @@ object BackupManager {
                 confettiEnabled = settings.confettiEnabled,
                 soundsEnabled = settings.soundsEnabled,
                 reduceMotion = settings.reduceMotion
-            )
+            ),
+            recurrenceSeries = series,
+            recurrenceExceptions = exceptions
         )
         payload to streak
     }
@@ -267,7 +271,9 @@ object BackupManager {
                     incomingSubtasks = payload.subtasks,
                     incomingStats = statsToRestore,
                     incomingPlans = payload.plans,
-                    incomingMilestones = payload.milestones
+                    incomingMilestones = payload.milestones,
+                    incomingSeries = payload.recurrenceSeries,
+                    incomingExceptions = payload.recurrenceExceptions
                 )
             } else {
                 repository.replaceAllData(
@@ -276,7 +282,9 @@ object BackupManager {
                     subtasks = payload.subtasks,
                     stats = statsToRestore,
                     plans = payload.plans,
-                    milestones = payload.milestones
+                    milestones = payload.milestones,
+                    recurrenceSeries = payload.recurrenceSeries,
+                    recurrenceExceptions = payload.recurrenceExceptions
                 )
             }
 

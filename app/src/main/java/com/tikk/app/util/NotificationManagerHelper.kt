@@ -11,6 +11,7 @@ import android.os.Build
 import android.widget.RemoteViews
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import com.tikk.app.MainActivity
 import com.tikk.app.R
@@ -174,6 +175,25 @@ object NotificationManagerHelper {
         )
         val mood = if (pct >= 100) BloopMood.Celebrating else BloopMood.Focused
         val largeIcon = BloopBitmapRenderer.renderMoodBitmap(context, mood, 48)
+
+        val remoteInput = RemoteInput.Builder(NotificationActionReceiver.KEY_QUICK_ADD_TEXT)
+            .setLabel("Add a task (e.g. Milk tomorrow 6pm)")
+            .build()
+        val replyIntent = Intent(context, NotificationActionReceiver::class.java).apply {
+            action = NotificationActionReceiver.ACTION_QUICK_ADD_REPLY
+        }
+        val replyPending = PendingIntent.getBroadcast(
+            context,
+            ONGOING_ID + 1,
+            replyIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+        )
+        val addAction = NotificationCompat.Action.Builder(
+            R.drawable.ic_bloop_notification,
+            "Add task",
+            replyPending
+        ).addRemoteInput(remoteInput).build()
+
         val builder = NotificationCompat.Builder(context, NotificationChannels.ONGOING_PROGRESS)
             .setSmallIcon(R.drawable.ic_bloop_notification)
             .setColor(0xFF5B7CFF.toInt())
@@ -184,6 +204,7 @@ object NotificationManagerHelper {
             .setSilent(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(openIntent)
+            .addAction(addAction)
 
         nm.notify(ONGOING_ID, builder.build())
     }

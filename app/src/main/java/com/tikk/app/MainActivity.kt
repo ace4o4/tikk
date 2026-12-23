@@ -1,5 +1,6 @@
 package com.tikk.app
 
+import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -76,6 +77,7 @@ import com.tikk.app.ui.components.AddTaskSheet
 import com.tikk.app.ui.components.GlassBackgroundBlobs
 import com.tikk.app.ui.components.StatusIslandHost
 import com.tikk.app.ui.components.liquidGlass
+import com.tikk.app.ui.components.snowSurface
 import com.tikk.app.ui.home.HomeScreen
 import com.tikk.app.ui.home.HomeViewModel
 import com.tikk.app.ui.icons.AppIcons
@@ -105,6 +107,7 @@ import com.tikk.app.ui.theme.ThemeMode
 import com.tikk.app.ui.theme.TikkTheme
 import com.tikk.app.util.DailyNotificationWorker
 import com.tikk.app.util.DisplayRefreshCapability
+import com.tikk.app.util.LocalAdaptiveQuality
 import com.tikk.app.util.LocalRefreshRateBoost
 import com.tikk.app.util.RefreshRateController
 import dev.chrisbanes.haze.HazeState
@@ -123,6 +126,37 @@ private sealed class TabRoute(val route: String, val label: String, @DrawableRes
 class MainActivity : ComponentActivity() {
     private var refreshCapability by mutableStateOf(DisplayRefreshCapability(60, 0, 60f))
     private var currentRefreshMode = com.tikk.app.data.preferences.RefreshRateMode.AUTO
+    private var incomingShareTitle by mutableStateOf<String?>(null)
+    private var incomingShareNotes by mutableStateOf<String?>(null)
+    private var incomingShortcutAction by mutableStateOf<String?>(null)
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        when (intent.action) {
+            Intent.ACTION_SEND -> {
+                if (intent.type == "text/plain") {
+                    val raw = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+                    if (raw.isNotEmpty()) {
+                        val lines = raw.lines()
+                        val firstLine = lines.firstOrNull { it.isNotBlank() }?.trim().orEmpty()
+                        val rest = lines.dropWhile { it.isBlank() }.drop(1).joinToString("\n").trim()
+                        incomingShareTitle = firstLine
+                        incomingShareNotes = rest.takeIf { it.isNotEmpty() }
+                    }
+                }
+            }
+            "com.tikk.app.ACTION_SHORTCUT_TODAY",
+            "com.tikk.app.ACTION_SHORTCUT_START_PLAN" -> {
+                incomingShortcutAction = intent.action
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
@@ -134,6 +168,7 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        handleIncomingIntent(intent)
         refreshCapability = RefreshRateController.detectCapability(this)
         val app = application as TikkApplication
         DailyNotificationWorker.schedule(this)
@@ -142,6 +177,16 @@ class MainActivity : ComponentActivity() {
             val settings by app.container.userPreferences.settings.collectAsStateWithLifecycle(
                 initialValue = AppSettings(themeMode = ThemeMode.LIGHT)
             )
+            val themeSettings by app.container.themeRepository.settings.collectAsStateWithLifecycle()
+            val adaptiveTier by app.container.adaptiveQualityMonitor.effectiveTier.collectAsStateWithLifecycle()
+
+            androidx.compose.runtime.DisposableEffect(Unit) {
+                app.container.adaptiveQualityMonitor.attach(this@MainActivity)
+                onDispose { app.container.adaptiveQualityMonitor.detach() }
+            }
+            LaunchedEffect(settings.effectsQuality) {
+                app.container.adaptiveQualityMonitor.setUserPreference(settings.effectsQuality)
+            }
             currentRefreshMode = settings.refreshRateMode
             var lastMotionBoostMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
             var isMotionActive by remember { mutableStateOf(true) }
@@ -191,6 +236,7 @@ class MainActivity : ComponentActivity() {
 
             CompositionLocalProvider(
                 LocalRefreshRateBoost provides boostRefresh,
+                LocalAdaptiveQuality provides adaptiveTier,
                 LocalBloopStyle provides settings.bloopStyle,
                 LocalOnDizzyUnlock provides {
                     scope.launch {
@@ -201,20 +247,25 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             ) {
-            TikkTheme(themeMode = settings.themeMode) {
+            TikkTheme(themeMode = themeSettings.darkMode, palette = themeSettings.selectedTheme) {
                 val rootHazeState = remember { HazeState() }
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .pointerInput(Unit) {
-                            awaitPointerEventScope {
-                                while (true) {
-                                    awaitPointerEvent(PointerEventPass.Initial)
-                                    boostRefresh()
-                                }
-                            }
-                        }
+                val density = androidx.compose.ui.platform.LocalDensity.current
+                val snowState = remember(density) { com.tikk.app.ui.components.SnowState(density.density) }
+                val isWinterSnow = themeSettings.selectedTheme == com.tikk.app.ui.theme.AppThemePalette.WINTER
+                val snowFlakes = if (themeSettings.snowIntensity == com.tikk.app.data.preferences.WinterSnowIntensity.LIGHT) 45 else 70
+                androidx.compose.runtime.CompositionLocalProvider(
+                    com.tikk.app.ui.components.LocalSnowState provides (if (isWinterSnow) snowState else null)
                 ) {
+                com.tikk.app.ui.components.SnowLayer(
+                    state = snowState,
+                    enabled = isWinterSnow,
+                    snowOnCards = themeSettings.snowOnCards,
+                    tiltEffects = themeSettings.tiltEffects,
+                    reduceMotion = settings.reduceMotion,
+                    flakeCount = snowFlakes,
+                    onPointerReadOnly = boostRefresh
+                ) {
+                Box(modifier = Modifier.fillMaxSize()) {
                     GlassBackgroundBlobs(
                         reduceMotion = settings.reduceMotion,
                         modifier = Modifier.haze(state = rootHazeState)
@@ -265,7 +316,15 @@ class MainActivity : ComponentActivity() {
                             app = app,
                             settings = settings,
                             hazeState = rootHazeState,
-                            maxRefreshRateHz = refreshCapability.maxRefreshRateHz
+                            maxRefreshRateHz = refreshCapability.maxRefreshRateHz,
+                            incomingShareTitle = incomingShareTitle,
+                            incomingShareNotes = incomingShareNotes,
+                            incomingShortcutAction = incomingShortcutAction,
+                            onConsumeIncoming = {
+                                incomingShareTitle = null
+                                incomingShareNotes = null
+                                incomingShortcutAction = null
+                            }
                         )
                     }
 
@@ -293,6 +352,8 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 }
+                }
+                }
             }
             }
         }
@@ -304,7 +365,11 @@ private fun TikkRoot(
     app: TikkApplication,
     settings: AppSettings,
     hazeState: HazeState,
-    maxRefreshRateHz: Int
+    maxRefreshRateHz: Int,
+    incomingShareTitle: String?,
+    incomingShareNotes: String?,
+    incomingShortcutAction: String?,
+    onConsumeIncoming: () -> Unit
 ) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -317,6 +382,66 @@ private fun TikkRoot(
 
     val homeState by homeViewModel.uiState.collectAsStateWithLifecycle()
     val plansState by plansViewModel.uiState.collectAsStateWithLifecycle()
+    val isSnowstormActive by homeViewModel.snowstormActive.collectAsStateWithLifecycle()
+    val isWish1111 by homeViewModel.wish1111Active.collectAsStateWithLifecycle()
+    var showDvdBloop by remember { mutableStateOf(false) }
+
+    // On resume, check if the local date changed and trigger rollover
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                val nowToday = LocalDate.now(app.container.clock)
+                homeViewModel.onDateRollover(nowToday)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Birthday check
+    LaunchedEffect(settings.birthdayMonthDay) {
+        val mmDd = settings.birthdayMonthDay ?: return@LaunchedEffect
+        val todayMmDd = LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("MM-dd"))
+        if (mmDd == todayMmDd) {
+            app.container.userPreferences.unlockSecret("birthday_bloop")
+        }
+    }
+
+    // Shake 3x on Home -> DVD Bloop
+    val contextForSensor = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.runtime.DisposableEffect(currentRoute) {
+        if (currentRoute != TabRoute.Home.route) return@DisposableEffect onDispose {}
+        val sm = contextForSensor.getSystemService(android.content.Context.SENSOR_SERVICE) as? android.hardware.SensorManager
+        val accel = sm?.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER)
+        if (sm == null || accel == null) return@DisposableEffect onDispose {}
+        var shakeCount = 0
+        var lastShakeMs = 0L
+        val listener = object : android.hardware.SensorEventListener {
+            override fun onSensorChanged(event: android.hardware.SensorEvent) {
+                val mag = kotlin.math.sqrt(
+                    event.values[0] * event.values[0] +
+                        event.values[1] * event.values[1] +
+                        event.values[2] * event.values[2]
+                )
+                if (mag > 22f) {
+                    val now = System.currentTimeMillis()
+                    if (now - lastShakeMs > 300L) {
+                        if (now - lastShakeMs > 2000L) shakeCount = 0
+                        shakeCount++
+                        lastShakeMs = now
+                        if (shakeCount >= 3) {
+                            shakeCount = 0
+                            showDvdBloop = true
+                        }
+                    }
+                }
+            }
+            override fun onAccuracyChanged(sensor: android.hardware.Sensor?, accuracy: Int) = Unit
+        }
+        sm.registerListener(listener, accel, android.hardware.SensorManager.SENSOR_DELAY_UI)
+        onDispose { sm.unregisterListener(listener) }
+    }
 
     var showAddSheet by rememberSaveable { mutableStateOf(settings.resume.isAddSheetOpen) }
     var draftTitle by rememberSaveable { mutableStateOf(settings.resume.draftTitle) }
@@ -371,8 +496,35 @@ private fun TikkRoot(
     val isSelectionMode = currentRoute == TabRoute.Home.route && homeState.selectedTaskIds.isNotEmpty()
     val showBottomBar = currentRoute in tabs.map { it.route } && !isSelectionMode
     val isDark = LocalTikkColors.current.isDark
+    val dbIntegrityAlert by app.container.databaseIntegrityAlert.collectAsStateWithLifecycle()
 
     Box(modifier = Modifier.fillMaxSize()) {
+        if (dbIntegrityAlert) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { app.container.dismissDatabaseIntegrityAlert() },
+                title = { Text("Database check") },
+                text = {
+                    Text("Tikk noticed a storage issue on startup. You can restore from your latest automatic backup to keep your tasks safe.")
+                },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(
+                        onClick = {
+                            app.container.dismissDatabaseIntegrityAlert()
+                            navController.navigate("backup_restore")
+                        }
+                    ) {
+                        Text("Open Backup & Restore")
+                    }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(
+                        onClick = { app.container.dismissDatabaseIntegrityAlert() }
+                    ) {
+                        Text("Dismiss")
+                    }
+                }
+            )
+        }
         Box(modifier = Modifier.fillMaxSize()) {
             NavHost(
                 navController = navController,
@@ -401,6 +553,7 @@ private fun TikkRoot(
                         onAddTaskInline = homeViewModel::addTaskInline,
                         onToggleTaskDone = homeViewModel::toggleTaskDone,
                         onDeleteTask = homeViewModel::deleteTask,
+                        onDeleteRecurringTask = homeViewModel::deleteRecurringTask,
                         onUndoDelete = homeViewModel::undoDelete,
                         onToggleTaskSelection = homeViewModel::toggleTaskSelection,
                         onSelectTasks = homeViewModel::selectTasks,
@@ -414,7 +567,11 @@ private fun TikkRoot(
                         onDismissConfetti = homeViewModel::dismissConfetti,
                         onDismissDayCelebration = homeViewModel::dismissDayCelebration,
                         onDismissWeekCelebration = homeViewModel::dismissWeekCelebration,
-                        onFinishHungryBloop = homeViewModel::finishHungryBloop
+                        onFinishHungryBloop = homeViewModel::finishHungryBloop,
+                        isCoolFlame = settings.coolFlameDate == LocalDate.now().toString(),
+                        onCoolFlameTrigger = homeViewModel::triggerCoolFlame,
+                        onOpenWrapped = { yr -> navController.navigate("wrapped/$yr") },
+                        onMoveTaskToToday = homeViewModel::moveTaskToToday,
                     )
                 }
 
@@ -442,7 +599,8 @@ private fun TikkRoot(
                         hazeState = hazeState,
                         reduceMotion = settings.reduceMotion,
                         onRangeChange = statsViewModel::setRange,
-                        onShiftPeriod = statsViewModel::shiftPeriod
+                        onShiftPeriod = statsViewModel::shiftPeriod,
+                        onOpenWrapped = { yr -> navController.navigate("wrapped/$yr") }
                     )
                 }
 
@@ -451,7 +609,7 @@ private fun TikkRoot(
                     SettingsScreen(
                         uiState = settingsState,
                         onUserNameChange = settingsViewModel::setUserName,
-                        onThemeModeChange = settingsViewModel::setThemeMode,
+                        onThemeModeChange = app.container.themeRepository::setDarkMode,
                         onStreakRuleChange = settingsViewModel::setStreakOnly100Percent,
                         onHapticsChange = settingsViewModel::setHapticsEnabled,
                         onSoundsChange = settingsViewModel::setSoundsEnabled,
@@ -471,6 +629,15 @@ private fun TikkRoot(
                         onDismissUpdate = settingsViewModel::dismissUpdateDialog,
                         maxRefreshRateHz = maxRefreshRateHz,
                         onRefreshRateModeChange = settingsViewModel::setRefreshRateMode,
+                        onEffectsQualityChange = settingsViewModel::setEffectsQuality,
+                        onThemePaletteChange = app.container.themeRepository::setTheme,
+                        onWinterSnowIntensityChange = app.container.themeRepository::setSnowIntensity,
+                        onWinterSnowOnCardsChange = app.container.themeRepository::setSnowOnCards,
+                        onWinterTiltEffectsChange = app.container.themeRepository::setTiltEffects,
+                        onNlpTimeDefaultsChange = settingsViewModel::setNlpTimeDefaults,
+                        onCarryOverChange = settingsViewModel::setCarryOverUnfinishedTasks,
+                        onOpenDebugTasks = { navController.navigate("debug_tasks") },
+                        onBirthdayChange = settingsViewModel::setBirthdayMonthDay,
                         onBloopStyleChange = settingsViewModel::setBloopStyle,
                         onUnlockHarishSecret = settingsViewModel::unlockHarishSecret,
                         onOpenPlayground = { navController.navigate("bloop_playground") },
@@ -515,7 +682,52 @@ private fun TikkRoot(
                 }
 
                 composable("bloop_playground") {
-                    BloopPlaygroundScreen(onBack = { navController.popBackStack() })
+                    val scopeForEgg = rememberCoroutineScope()
+                    BloopPlaygroundScreen(
+                        onBack = { navController.popBackStack() },
+                        onUnlockPixelBloop = {
+                            scopeForEgg.launch {
+                                app.container.userPreferences.unlockSecret("pixel_bloop")
+                            }
+                        }
+                    )
+                }
+
+                composable("debug_tasks") {
+                    com.tikk.app.ui.settings.DebugTasksScreen(
+                        repository = app.container.repository,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable(
+                    route = "wrapped/{year}",
+                    arguments = listOf(navArgument("year") { type = NavType.IntType })
+                ) { entry ->
+                    val year = entry.arguments?.getInt("year") ?: LocalDate.now().year
+                    var summary by remember(year) { mutableStateOf<com.tikk.app.domain.WrappedSummary?>(null) }
+                    LaunchedEffect(year) {
+                        val tasks = app.container.repository.getAllTasksWithSubtasks()
+                        val lists = app.container.repository.getAllLists()
+                        val stats = app.container.repository.getAllDailyStats()
+                        val plans = app.container.repository.getAllPlansWithMilestones()
+                        summary = com.tikk.app.domain.WrappedCalculator.compute(
+                            year = year,
+                            tasks = tasks,
+                            lists = lists,
+                            stats = stats,
+                            plans = plans,
+                            only100PercentStreak = settings.streakOnly100Percent
+                        )
+                    }
+                    summary?.let { s ->
+                        com.tikk.app.ui.wrapped.WrappedScreen(
+                            summary = s,
+                            hazeState = hazeState,
+                            reduceMotion = settings.reduceMotion,
+                            onClose = { navController.popBackStack() }
+                        )
+                    }
                 }
 
                 composable(
@@ -544,6 +756,48 @@ private fun TikkRoot(
                         }
                     )
                 }
+            }
+        }
+
+        if (showDvdBloop) {
+            LaunchedEffect(Unit) {
+                app.container.userPreferences.unlockSecret("dvd_bloop")
+            }
+            com.tikk.app.ui.components.DvdBloopOverlay(
+                visible = true,
+                reduceMotion = settings.reduceMotion,
+                onFinished = { showDvdBloop = false }
+            )
+        }
+
+        if (isSnowstormActive) {
+            val stormDensity = androidx.compose.ui.platform.LocalDensity.current
+            val stormState = remember(stormDensity) { com.tikk.app.ui.components.SnowState(stormDensity.density) }
+            com.tikk.app.ui.components.SnowLayer(
+                state = stormState,
+                enabled = true,
+                snowOnCards = false,
+                tiltEffects = true,
+                reduceMotion = settings.reduceMotion,
+                flakeCount = 70
+            ) {}
+        }
+
+        if (isWish1111) {
+            androidx.compose.material3.Surface(
+                shape = CircleShape,
+                color = LocalTikkColors.current.accent,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 86.dp)
+                    .zIndex(6f)
+            ) {
+                Text(
+                    text = "Make a wish",
+                    color = androidx.compose.ui.graphics.Color.White,
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                )
             }
         }
 
@@ -615,18 +869,57 @@ private fun TikkRoot(
         }
     }
 
+    var shareNotesDraft by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(incomingShareTitle, incomingShareNotes, incomingShortcutAction) {
+        if (incomingShareTitle != null) {
+            draftTitle = incomingShareTitle
+            shareNotesDraft = incomingShareNotes
+            showAddSheet = true
+            onConsumeIncoming()
+        } else if (incomingShortcutAction != null) {
+            when (incomingShortcutAction) {
+                "com.tikk.app.ACTION_SHORTCUT_TODAY" -> {
+                    navController.navigate(TabRoute.Home.route) {
+                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                        launchSingleTop = true
+                    }
+                    homeViewModel.expandToday()
+                }
+                "com.tikk.app.ACTION_SHORTCUT_START_PLAN" -> {
+                    navController.navigate(TabRoute.Plans.route) {
+                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                        launchSingleTop = true
+                    }
+                }
+            }
+            onConsumeIncoming()
+        }
+    }
+
     if (showAddSheet) {
         AddTaskSheet(
             lists = homeState.lists,
             initialListId = TikkDatabase.TODAY_LIST_ID,
             initialDueDate = homeState.expandedDate ?: LocalDate.now(),
             initialTitle = draftTitle,
+            initialNotes = shareNotesDraft,
+            timeDefaults = com.tikk.app.domain.NlpTimeDefaults(
+                morningHour = settings.nlpMorningHour,
+                afternoonHour = settings.nlpAfternoonHour,
+                eveningHour = settings.nlpEveningHour,
+                nightHour = settings.nlpNightHour
+            ),
             onTitleDraftChange = { draftTitle = it },
             reduceMotion = settings.reduceMotion,
-            onDismiss = { showAddSheet = false },
-            onAddTask = { listId, title, notes, due, rem, prio, subs ->
+            onDismiss = {
+                showAddSheet = false
+                shareNotesDraft = null
+            },
+            onAddTask = { listId, title, notes, due, rem, prio, subs, rec ->
                 draftTitle = ""
-                homeViewModel.addTask(listId, title, notes, due, rem, prio, subs)
+                shareNotesDraft = null
+                homeViewModel.addTask(listId, title, notes, due, rem, prio, subs, rec)
             }
         )
     }
@@ -668,6 +961,7 @@ private fun FloatingGlassNavRow(
             modifier = Modifier
                 .weight(1f)
                 .height(60.dp)
+                .snowSurface(com.tikk.app.ui.components.LocalSnowState.current, "nav_bar", 30.dp)
                 .liquidGlass(
                     hazeState = hazeState,
                     shape = CircleShape,

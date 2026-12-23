@@ -38,12 +38,17 @@ class AutoBackupWorker(
             val folderStr = settings.backup.backupFolderUri
             if (!folderStr.isNullOrBlank()) {
                 val treeUri = Uri.parse(folderStr)
-                BackupManager.writeToSafFolder(context, treeUri, fileName, bytes).getOrThrow()
+                val writtenUri = BackupManager.writeToSafFolder(context, treeUri, fileName, bytes).getOrThrow()
+                val readBack = BackupManager.readBytesFromUri(context, writtenUri)
+                TikkBackupEngine.inspectAndValidateBackup(readBack, null)
                 BackupManager.pruneSafBackups(context, treeUri)
             } else {
                 // Fallback to app-internal backups/
                 val dir = File(context.filesDir, "backups").apply { mkdirs() }
-                File(dir, fileName).writeBytes(bytes)
+                val outFile = File(dir, fileName)
+                outFile.writeBytes(bytes)
+                val readBack = outFile.readBytes()
+                TikkBackupEngine.inspectAndValidateBackup(readBack, null)
                 dir.listFiles { f -> f.isFile && f.name.endsWith(".tikk") }
                     ?.sortedByDescending { it.lastModified() }
                     ?.drop(7)

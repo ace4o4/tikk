@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.tikk.app.ui.theme.AppThemePalette
 import com.tikk.app.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -22,6 +23,18 @@ enum class RefreshRateMode(val label: String) {
     AUTO("Auto"),
     SMOOTH("Smooth"),
     BATTERY_SAVER("Battery saver")
+}
+
+enum class EffectsQuality(val label: String) {
+    AUTO("Auto"),
+    HIGH("High"),
+    LOW("Low")
+}
+
+enum class WinterSnowIntensity(val label: String, val flakeCount: Int) {
+    LIGHT("Light", 60),
+    NORMAL("Normal", 95),
+    HEAVY("Heavy", 140)
 }
 
 enum class BloopStyle(val label: String) {
@@ -70,6 +83,12 @@ data class AppSettings(
     val userName: String = "",
     val timeZoneId: String = ZoneId.systemDefault().id,
     val themeMode: ThemeMode = ThemeMode.LIGHT,
+    val themePalette: AppThemePalette = AppThemePalette.DEFAULT,
+    val carryOverUnfinishedTasks: Boolean = false,
+    val winterSnowIntensity: WinterSnowIntensity = WinterSnowIntensity.NORMAL,
+    val winterSnowOnCards: Boolean = true,
+    val winterTiltEffects: Boolean = true,
+    val dismissedWinterSuggestion: Boolean = false,
     val weekStartsSunday: Boolean = false,
     val streakOnly100Percent: Boolean = false,
     val hapticsEnabled: Boolean = true,
@@ -82,8 +101,16 @@ data class AppSettings(
     val autoCheckUpdates: Boolean = false,
     val lastUpdatedVersion: String? = null,
     val refreshRateMode: RefreshRateMode = RefreshRateMode.AUTO,
+    val effectsQuality: EffectsQuality = EffectsQuality.AUTO,
+    val nlpMorningHour: Int = 9,
+    val nlpAfternoonHour: Int = 14,
+    val nlpEveningHour: Int = 18,
+    val nlpNightHour: Int = 21,
     val unlockedSecrets: Set<String> = emptySet(),
     val bloopStyle: BloopStyle = BloopStyle.CLASSIC,
+    val birthdayMonthDay: String? = null,
+    val coolFlameDate: String? = null,
+    val pixelBloopEnabled: Boolean = false,
     val notifications: NotificationSettings = NotificationSettings(),
     val resume: ResumeSnapshot = ResumeSnapshot(),
     val backup: BackupSettings = BackupSettings()
@@ -95,6 +122,12 @@ class UserPreferences(private val context: Context) {
         val USER_NAME = stringPreferencesKey("user_name")
         val TIME_ZONE = stringPreferencesKey("time_zone")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val THEME_PALETTE = stringPreferencesKey("theme_palette")
+        val CARRY_OVER_UNFINISHED = booleanPreferencesKey("carry_over_unfinished")
+        val WINTER_SNOW_INTENSITY = stringPreferencesKey("winter_snow_intensity")
+        val WINTER_SNOW_ON_CARDS = booleanPreferencesKey("winter_snow_on_cards")
+        val WINTER_TILT_EFFECTS = booleanPreferencesKey("winter_tilt_effects")
+        val DISMISSED_WINTER_SUGGESTION = booleanPreferencesKey("dismissed_winter_suggestion")
         val WEEK_STARTS_SUNDAY = booleanPreferencesKey("week_starts_sunday")
         val STREAK_100_ONLY = booleanPreferencesKey("streak_100_only")
         val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
@@ -107,8 +140,16 @@ class UserPreferences(private val context: Context) {
         val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
         val LAST_UPDATED_VERSION = stringPreferencesKey("last_updated_version")
         val REFRESH_RATE_MODE = stringPreferencesKey("refresh_rate_mode")
+        val EFFECTS_QUALITY = stringPreferencesKey("effects_quality")
+        val NLP_MORNING_HOUR = intPreferencesKey("nlp_morning_hour")
+        val NLP_AFTERNOON_HOUR = intPreferencesKey("nlp_afternoon_hour")
+        val NLP_EVENING_HOUR = intPreferencesKey("nlp_evening_hour")
+        val NLP_NIGHT_HOUR = intPreferencesKey("nlp_night_hour")
         val UNLOCKED_SECRETS = stringSetPreferencesKey("unlocked_secrets")
         val BLOOP_STYLE = stringPreferencesKey("bloop_style")
+        val BIRTHDAY_MM_DD = stringPreferencesKey("birthday_mm_dd")
+        val COOL_FLAME_DATE = stringPreferencesKey("cool_flame_date")
+        val PIXEL_BLOOP = booleanPreferencesKey("pixel_bloop")
 
         val NOTIF_REMINDERS = booleanPreferencesKey("notif_reminders")
         val NOTIF_EVENING = booleanPreferencesKey("notif_evening")
@@ -149,6 +190,16 @@ class UserPreferences(private val context: Context) {
             userName = prefs[Keys.USER_NAME] ?: "",
             timeZoneId = prefs[Keys.TIME_ZONE] ?: ZoneId.systemDefault().id,
             themeMode = themeMode,
+            themePalette = runCatching {
+                AppThemePalette.valueOf(prefs[Keys.THEME_PALETTE] ?: AppThemePalette.DEFAULT.name)
+            }.getOrDefault(AppThemePalette.DEFAULT),
+            carryOverUnfinishedTasks = prefs[Keys.CARRY_OVER_UNFINISHED] ?: false,
+            winterSnowIntensity = runCatching {
+                WinterSnowIntensity.valueOf(prefs[Keys.WINTER_SNOW_INTENSITY] ?: WinterSnowIntensity.NORMAL.name)
+            }.getOrDefault(WinterSnowIntensity.NORMAL),
+            winterSnowOnCards = prefs[Keys.WINTER_SNOW_ON_CARDS] ?: true,
+            winterTiltEffects = prefs[Keys.WINTER_TILT_EFFECTS] ?: true,
+            dismissedWinterSuggestion = prefs[Keys.DISMISSED_WINTER_SUGGESTION] ?: false,
             weekStartsSunday = prefs[Keys.WEEK_STARTS_SUNDAY] ?: false,
             streakOnly100Percent = prefs[Keys.STREAK_100_ONLY] ?: false,
             hapticsEnabled = prefs[Keys.HAPTICS_ENABLED] ?: true,
@@ -163,10 +214,20 @@ class UserPreferences(private val context: Context) {
             refreshRateMode = runCatching {
                 RefreshRateMode.valueOf(prefs[Keys.REFRESH_RATE_MODE] ?: RefreshRateMode.AUTO.name)
             }.getOrDefault(RefreshRateMode.AUTO),
+            effectsQuality = runCatching {
+                EffectsQuality.valueOf(prefs[Keys.EFFECTS_QUALITY] ?: EffectsQuality.AUTO.name)
+            }.getOrDefault(EffectsQuality.AUTO),
+            nlpMorningHour = prefs[Keys.NLP_MORNING_HOUR] ?: 9,
+            nlpAfternoonHour = prefs[Keys.NLP_AFTERNOON_HOUR] ?: 14,
+            nlpEveningHour = prefs[Keys.NLP_EVENING_HOUR] ?: 18,
+            nlpNightHour = prefs[Keys.NLP_NIGHT_HOUR] ?: 21,
             unlockedSecrets = prefs[Keys.UNLOCKED_SECRETS] ?: emptySet(),
             bloopStyle = runCatching {
                 BloopStyle.valueOf(prefs[Keys.BLOOP_STYLE] ?: BloopStyle.CLASSIC.name)
             }.getOrDefault(BloopStyle.CLASSIC),
+            birthdayMonthDay = prefs[Keys.BIRTHDAY_MM_DD],
+            coolFlameDate = prefs[Keys.COOL_FLAME_DATE],
+            pixelBloopEnabled = prefs[Keys.PIXEL_BLOOP] ?: false,
             notifications = NotificationSettings(
                 remindersEnabled = prefs[Keys.NOTIF_REMINDERS] ?: true,
                 eveningNudgeEnabled = prefs[Keys.NOTIF_EVENING] ?: true,
@@ -212,6 +273,30 @@ class UserPreferences(private val context: Context) {
         context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
     }
 
+    suspend fun setThemePalette(palette: AppThemePalette) {
+        context.dataStore.edit { it[Keys.THEME_PALETTE] = palette.name }
+    }
+
+    suspend fun setCarryOverUnfinishedTasks(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.CARRY_OVER_UNFINISHED] = enabled }
+    }
+
+    suspend fun setWinterSnowIntensity(intensity: WinterSnowIntensity) {
+        context.dataStore.edit { it[Keys.WINTER_SNOW_INTENSITY] = intensity.name }
+    }
+
+    suspend fun setWinterSnowOnCards(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.WINTER_SNOW_ON_CARDS] = enabled }
+    }
+
+    suspend fun setWinterTiltEffects(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.WINTER_TILT_EFFECTS] = enabled }
+    }
+
+    suspend fun dismissWinterSuggestion() {
+        context.dataStore.edit { it[Keys.DISMISSED_WINTER_SUGGESTION] = true }
+    }
+
     suspend fun setWeekStartsSunday(startsSunday: Boolean) {
         context.dataStore.edit { it[Keys.WEEK_STARTS_SUNDAY] = startsSunday }
     }
@@ -242,8 +327,35 @@ class UserPreferences(private val context: Context) {
         context.dataStore.edit { it[Keys.REFRESH_RATE_MODE] = mode.name }
     }
 
+    suspend fun setEffectsQuality(quality: EffectsQuality) {
+        context.dataStore.edit { it[Keys.EFFECTS_QUALITY] = quality.name }
+    }
+
+    suspend fun setNlpTimeDefaults(morning: Int, afternoon: Int, evening: Int, night: Int) {
+        context.dataStore.edit {
+            it[Keys.NLP_MORNING_HOUR] = morning.coerceIn(4, 11)
+            it[Keys.NLP_AFTERNOON_HOUR] = afternoon.coerceIn(12, 16)
+            it[Keys.NLP_EVENING_HOUR] = evening.coerceIn(17, 20)
+            it[Keys.NLP_NIGHT_HOUR] = night.coerceIn(20, 23)
+        }
+    }
+
     suspend fun setBloopStyle(style: BloopStyle) {
         context.dataStore.edit { it[Keys.BLOOP_STYLE] = style.name }
+    }
+
+    suspend fun setBirthdayMonthDay(mmDd: String?) {
+        context.dataStore.edit {
+            if (mmDd == null) it.remove(Keys.BIRTHDAY_MM_DD) else it[Keys.BIRTHDAY_MM_DD] = mmDd
+        }
+    }
+
+    suspend fun setCoolFlameDate(dateStr: String) {
+        context.dataStore.edit { it[Keys.COOL_FLAME_DATE] = dateStr }
+    }
+
+    suspend fun setPixelBloopEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.PIXEL_BLOOP] = enabled }
     }
 
     suspend fun unlockSecret(secretId: String): Boolean {

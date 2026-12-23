@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="widget_description">Track your progress and tick off top tasks</string>
+    <string name="progress_orb_widget_description">Today progress orb and streak flame</string>
+    <string name="shortcut_new_task">New task</string>
+    <string name="shortcut_today">Today</string>
+    <string name="shortcut_start_plan">Start a plan</string>
+    <string name="tile_new_task">New task</string>
 
     <!-- Bloop origin story & about (no emojis) -->
     <string name="bloop_origin_story">Bloop was born from the very first tick ever made in Tikk — a tiny drop of sky that fell into a to-do list. Every task you finish gives Bloop a little energy. When your whole list is done, Bloop finally gets to dance. Bloop does not care how big your tasks are — it just wants to see you move forward, one tick at a time.</string>

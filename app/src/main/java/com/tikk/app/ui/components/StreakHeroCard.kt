@@ -41,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.tikk.app.domain.ProgressResult
@@ -76,9 +77,12 @@ fun StreakHeroCard(
     scrollCollapseFraction: Float,
     onOrbClick: () -> Unit,
     onBloopTap: () -> Unit,
+    isCoolFlame: Boolean = false,
+    onCoolFlameTrigger: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = LocalTikkColors.current
+    val snowState = LocalSnowState.current
     var showStreakInfo by remember { mutableStateOf(false) }
 
     val cardScale = if (reduceMotion) 1f else 1f - 0.04f * scrollCollapseFraction.coerceIn(0f, 1f)
@@ -86,6 +90,7 @@ fun StreakHeroCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
+            .snowSurface(snowState, "streak_hero", 28.dp)
             .graphicsLayer {
                 scaleX = cardScale
                 scaleY = cardScale
@@ -107,7 +112,27 @@ fun StreakHeroCard(
                 FlameIcon(
                     size = 34.dp,
                     animateFlicker = !reduceMotion && streakCount > 0,
-                    modifier = Modifier.padding(bottom = 10.dp)
+                    isCoolFlame = isCoolFlame,
+                    modifier = Modifier
+                        .padding(bottom = 10.dp)
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val down = awaitPointerEvent().changes.firstOrNull { it.pressed } ?: continue
+                                    val startMs = System.currentTimeMillis()
+                                    var held = true
+                                    while (held) {
+                                        val ev = awaitPointerEvent()
+                                        if (ev.changes.none { it.pressed }) {
+                                            held = false
+                                        } else if (System.currentTimeMillis() - startMs >= 3000L) {
+                                            onCoolFlameTrigger()
+                                            held = false
+                                        }
+                                    }
+                                }
+                            }
+                        }
                 )
 
                 AnimatedContent(

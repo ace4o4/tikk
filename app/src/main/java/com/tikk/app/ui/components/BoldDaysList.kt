@@ -90,23 +90,8 @@ fun BoldDaysList(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalTikkColors.current
-    var horizAccum by remember { mutableFloatStateOf(0f) }
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .pointerInput(Unit) {
-                detectHorizontalDragGestures(
-                    onDragStart = { horizAccum = 0f },
-                    onHorizontalDrag = { _, dragAmount -> horizAccum += dragAmount },
-                    onDragEnd = {
-                        if (horizAccum > 120f) onShiftWeek(-1L)
-                        else if (horizAccum < -120f) onShiftWeek(1L)
-                        horizAccum = 0f
-                    }
-                )
-            }
-    ) {
+    Column(modifier = modifier.fillMaxWidth()) {
         days.forEachIndexed { idx, day ->
             val isExpanded = expandedDate == day.date
             DayAccordionRow(
@@ -186,10 +171,12 @@ private fun DayAccordionRow(
         label = "dayTitleScale"
     )
 
+    val snowState = LocalSnowState.current
     val rowContainerModifier = if (day.isToday) {
         Modifier
             .fillMaxWidth()
             .padding(vertical = 8.dp)
+            .snowSurface(snowState, "day_${day.date}", 22.dp)
             .liquidGlass(hazeState = hazeState, shape = RoundedCornerShape(22.dp), cornerRadius = 22.dp)
             .background(colors.accent.copy(alpha = 0.06f))
             .padding(horizontal = 14.dp, vertical = 14.dp)

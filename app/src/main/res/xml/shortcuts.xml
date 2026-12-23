@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="new_task"
+        android:enabled="true"
+        android:icon="@drawable/ic_bloop_notification"
+        android:shortcutShortLabel="@string/shortcut_new_task"
+        android:shortcutLongLabel="@string/shortcut_new_task">
+        <intent
+            android:action="com.tikk.app.ACTION_SHORTCUT_NEW_TASK"
+            android:targetPackage="com.tikk.app"
+            android:targetClass="com.tikk.app.ui.quickadd.QuickAddActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="today"
+        android:enabled="true"
+        android:icon="@drawable/ic_bloop_notification"
+        android:shortcutShortLabel="@string/shortcut_today"
+        android:shortcutLongLabel="@string/shortcut_today">
+        <intent
+            android:action="com.tikk.app.ACTION_SHORTCUT_TODAY"
+            android:targetPackage="com.tikk.app"
+            android:targetClass="com.tikk.app.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="start_plan"
+        android:enabled="true"
+        android:icon="@drawable/ic_bloop_notification"
+        android:shortcutShortLabel="@string/shortcut_start_plan"
+        android:shortcutLongLabel="@string/shortcut_start_plan">
+        <intent
+            android:action="com.tikk.app.ACTION_SHORTCUT_START_PLAN"
+            android:targetPackage="com.tikk.app"
+            android:targetClass="com.tikk.app.MainActivity" />
+    </shortcut>
+</shortcuts>
+

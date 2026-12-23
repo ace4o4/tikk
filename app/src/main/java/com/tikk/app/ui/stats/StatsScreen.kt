@@ -75,6 +75,7 @@ fun StatsScreen(
     reduceMotion: Boolean = false,
     onRangeChange: (StatsRange) -> Unit = {},
     onShiftPeriod: (Int) -> Unit = {},
+    onOpenWrapped: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colors = LocalTikkColors.current
@@ -161,6 +162,27 @@ fun StatsScreen(
                             }
                         }
                     )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    // Wrapped shortcut pill
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        val yr = com.tikk.app.domain.WrappedCalculator.activeWrappedYear()
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(colors.accent.copy(alpha = 0.14f))
+                                .clickable { onOpenWrapped(yr) }
+                                .padding(horizontal = 14.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "$yr Wrapped →",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.accent
+                            )
+                        }
+                    }
                     Spacer(modifier = Modifier.height(8.dp))
                     // Period switcher (< label >)
                     Row(

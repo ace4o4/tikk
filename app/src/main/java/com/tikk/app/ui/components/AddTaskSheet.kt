@@ -69,6 +69,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.tikk.app.data.entities.TaskList
+import com.tikk.app.domain.NlpRecurrenceKind
+import com.tikk.app.domain.NlpRecurrenceSpec
+import com.tikk.app.domain.NlpTaskParser
+import com.tikk.app.domain.NlpTimeDefaults
 import com.tikk.app.ui.icons.AppIcons
 import com.tikk.app.ui.icons.TikkIcon
 import com.tikk.app.ui.mascot.Bloop
@@ -89,6 +93,8 @@ fun AddTaskSheet(
     initialListId: Long,
     initialDueDate: LocalDate = LocalDate.now(),
     initialTitle: String = "",
+    initialNotes: String? = null,
+    timeDefaults: NlpTimeDefaults = NlpTimeDefaults(),
     onTitleDraftChange: (String) -> Unit = {},
     reduceMotion: Boolean = false,
     onDismiss: () -> Unit,
@@ -99,7 +105,8 @@ fun AddTaskSheet(
         dueDate: LocalDate?,
         reminderAt: Long?,
         priority: Int,
-        subtasks: List<String>
+        subtasks: List<String>,
+        recurrence: NlpRecurrenceSpec?
     ) -> Unit
 ) {
     val colors = LocalTikkColors.current
@@ -109,6 +116,8 @@ fun AddTaskSheet(
     val bloopController = rememberBloopController(BloopMood.Waking)
 
     var title by remember(initialTitle) { mutableStateOf(initialTitle) }
+    var notesDraft by remember(initialNotes) { mutableStateOf(initialNotes ?: "") }
+    var ignoredTokenIds by remember { mutableStateOf(emptySet<String>()) }
     var showSubtasks by remember { mutableStateOf(false) }
     var subtaskDraft by remember { mutableStateOf("") }
     val subtasks = remember { mutableStateListOf<String>() }
@@ -117,7 +126,9 @@ fun AddTaskSheet(
     var selectedDueDate by remember(initialDueDate) { mutableStateOf<LocalDate?>(initialDueDate) }
     var selectedReminderAt by remember { mutableStateOf<Long?>(null) }
     var selectedPriority by remember { mutableIntStateOf(0) }
+    var selectedRecurrenceKind by remember { mutableStateOf<NlpRecurrenceKind?>(null) }
     var showListPicker by remember { mutableStateOf(false) }
+    var showRepeatPicker by remember { mutableStateOf(false) }
 
     val notificationLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -161,27 +172,63 @@ fun AddTaskSheet(
         ).show()
     }
 
+    val nlpResult = remember(title, timeDefaults, ignoredTokenIds) {
+        NlpTaskParser.parse(title, timeDefaults = timeDefaults, ignoredTokenIds = ignoredTokenIds)
+    }
+
     fun submit(keepOpen: Boolean) {
-        val trimmed = title.trim()
+        val trimmed = nlpResult.cleanTitle.ifBlank { title.trim() }
         if (trimmed.isEmpty()) return
         val allSubtasks = subtasks.toMutableList()
         if (subtaskDraft.isNotBlank()) allSubtasks.add(subtaskDraft.trim())
 
+        val finalDate = nlpResult.dueDate ?: selectedDueDate ?: LocalDate.now()
+        val finalReminder = if (selectedReminderAt != null) {
+            selectedReminderAt
+        } else if (nlpResult.dueTime != null) {
+            LocalDateTime.of(finalDate, nlpResult.dueTime)
+                .atZone(ZoneId.systemDefault())
+                .toInstant()
+                .toEpochMilli()
+        } else {
+            null
+        }
+        val finalPriority = nlpResult.priority ?: selectedPriority
+        val finalListId = nlpResult.tag?.let { tag ->
+            lists.firstOrNull { it.name.equals(tag, ignoreCase = true) }?.id
+        } ?: selectedListId
+        val finalRecurrence = nlpResult.recurrence ?: selectedRecurrenceKind?.let { kind ->
+            val days = if (kind == NlpRecurrenceKind.WEEKDAYS) {
+                setOf(
+                    java.time.DayOfWeek.MONDAY,
+                    java.time.DayOfWeek.TUESDAY,
+                    java.time.DayOfWeek.WEDNESDAY,
+                    java.time.DayOfWeek.THURSDAY,
+                    java.time.DayOfWeek.FRIDAY
+                )
+            } else emptySet()
+            NlpRecurrenceSpec(kind = kind, daysOfWeek = days)
+        }
+
         onAddTask(
-            selectedListId,
+            finalListId,
             trimmed,
-            null,
-            selectedDueDate ?: LocalDate.now(),
-            selectedReminderAt,
-            selectedPriority,
-            allSubtasks
+            notesDraft.trim().takeIf { it.isNotEmpty() },
+            finalDate,
+            finalReminder,
+            finalPriority,
+            allSubtasks,
+            finalRecurrence
         )
         if (keepOpen) {
             title = ""
+            notesDraft = ""
+            ignoredTokenIds = emptySet()
             subtasks.clear()
             subtaskDraft = ""
             selectedReminderAt = null
             selectedPriority = 0
+            selectedRecurrenceKind = null
         } else {
             onDismiss()
         }
@@ -236,6 +283,41 @@ fun AddTaskSheet(
                     },
                     modifier = Modifier.padding(end = 64.dp)
                 )
+
+                if (nlpResult.tokens.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        nlpResult.tokens.forEach { token ->
+                            FilterChip(
+                                selected = true,
+                                onClick = { ignoredTokenIds = ignoredTokenIds + token.id },
+                                label = {
+                                    Text(
+                                        text = "${token.displayLabel} ×",
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }
+
+                if (notesDraft.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = notesDraft,
+                        onValueChange = { notesDraft = it },
+                        placeholder = { Text("Notes") },
+                        maxLines = 3,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp)
+                    )
+                }
 
                 if (showSubtasks) {
                     Spacer(modifier = Modifier.height(12.dp))
@@ -342,6 +424,48 @@ fun AddTaskSheet(
                             )
                         }
                     )
+                    val activeRec = nlpResult.recurrence?.kind ?: selectedRecurrenceKind
+                    FilterChip(
+                        selected = activeRec != null || showRepeatPicker,
+                        onClick = { showRepeatPicker = !showRepeatPicker },
+                        label = {
+                            Text(
+                                when (activeRec) {
+                                    NlpRecurrenceKind.DAILY -> "Daily"
+                                    NlpRecurrenceKind.WEEKDAYS -> "Weekdays"
+                                    NlpRecurrenceKind.WEEKLY -> "Weekly"
+                                    NlpRecurrenceKind.MONTHLY -> "Monthly"
+                                    NlpRecurrenceKind.YEARLY -> "Yearly"
+                                    null -> "Repeat"
+                                }
+                            )
+                        }
+                    )
+                }
+
+                if (showRepeatPicker) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = selectedRecurrenceKind == null,
+                            onClick = { selectedRecurrenceKind = null; showRepeatPicker = false },
+                            label = { Text("None") }
+                        )
+                        NlpRecurrenceKind.entries.forEach { kind ->
+                            FilterChip(
+                                selected = selectedRecurrenceKind == kind,
+                                onClick = { selectedRecurrenceKind = kind; showRepeatPicker = false },
+                                label = {
+                                    Text(kind.name.lowercase().replaceFirstChar { it.uppercase() })
+                                }
+                            )
+                        }
+                    }
                 }
 
                 if (showListPicker && lists.isNotEmpty()) {

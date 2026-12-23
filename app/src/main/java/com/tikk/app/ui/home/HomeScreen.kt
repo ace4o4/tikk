@@ -2,13 +2,20 @@ package com.tikk.app.ui.home
 
 import android.app.DatePickerDialog
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -115,6 +122,7 @@ fun HomeScreen(
     onAddTaskInline: (LocalDate, String) -> Unit,
     onToggleTaskDone: (Long, Boolean) -> Unit,
     onDeleteTask: (Long) -> Unit,
+    onDeleteRecurringTask: (com.tikk.app.data.entities.Task, com.tikk.app.data.entities.RecurrenceScope) -> Unit = { _, _ -> },
     onUndoDelete: () -> Unit,
     onToggleTaskSelection: (Long) -> Unit = {},
     onSelectTasks: (Set<Long>) -> Unit = {},
@@ -129,9 +137,43 @@ fun HomeScreen(
     onDismissDayCelebration: () -> Unit = {},
     onDismissWeekCelebration: () -> Unit = {},
     onFinishHungryBloop: (Long) -> Unit = {},
+    isCoolFlame: Boolean = false,
+    onCoolFlameTrigger: () -> Unit = {},
+    onOpenWrapped: (Int) -> Unit = {},
+    onMoveTaskToToday: (Long) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
+    var pendingRecurringDelete by remember { mutableStateOf<com.tikk.app.data.entities.Task?>(null) }
+    var pendingExpanded by remember { mutableStateOf(true) }
+
+    pendingRecurringDelete?.let { recTask ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pendingRecurringDelete = null },
+            title = { Text("Delete recurring task") },
+            text = { Text("Do you want to delete only this occurrence, this and future ones, or the entire series?") },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    onDeleteRecurringTask(recTask, com.tikk.app.data.entities.RecurrenceScope.THIS_ONLY)
+                    pendingRecurringDelete = null
+                }) { Text("Only this one") }
+            },
+            dismissButton = {
+                Row {
+                    androidx.compose.material3.TextButton(onClick = {
+                        onDeleteRecurringTask(recTask, com.tikk.app.data.entities.RecurrenceScope.THIS_AND_FUTURE)
+                        pendingRecurringDelete = null
+                    }) { Text("This & future") }
+                    androidx.compose.material3.TextButton(onClick = {
+                        onDeleteRecurringTask(recTask, com.tikk.app.data.entities.RecurrenceScope.ALL)
+                        pendingRecurringDelete = null
+                    }) { Text("All") }
+                }
+            }
+        )
+    }
+
     val colors = LocalTikkColors.current
     val listState = rememberLazyListState(
         initialFirstVisibleItemIndex = initialScrollIndex,
@@ -360,8 +402,49 @@ fun HomeScreen(
                             onExpandToday()
                             scope.launch { listState.animateScrollToItem(3) }
                         },
-                        onBloopTap = { soundPlayer.playBoop(uiState.soundsEnabled) }
+                        onBloopTap = { soundPlayer.playBoop(uiState.soundsEnabled) },
+                        isCoolFlame = isCoolFlame,
+                        onCoolFlameTrigger = onCoolFlameTrigger
                     )
+                }
+
+                // Tikk Wrapped seasonal card (Dec 15 - Jan 15)
+                if (com.tikk.app.domain.WrappedCalculator.isWrappedSeason()) {
+                    val wrappedYear = com.tikk.app.domain.WrappedCalculator.activeWrappedYear()
+                    item(key = "wrapped_card") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(24.dp))
+                                .liquidGlass(hazeState = hazeState, cornerRadius = 24.dp, stronger = true)
+                                .clickable { onOpenWrapped(wrappedYear) }
+                                .padding(horizontal = 20.dp, vertical = 16.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column {
+                                    Text(
+                                        text = "Your $wrappedYear in Tikk",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = colors.textPrimary
+                                    )
+                                    Text(
+                                        text = "Tap to see your year in review",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.textSecondary
+                                    )
+                                }
+                                Text(
+                                    text = "Wrapped →",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = colors.accent
+                                )
+                            }
+                        }
+                    }
                 }
 
                 // Mini stats row (3 soft flat tiles, collapses on scroll)
@@ -400,10 +483,228 @@ fun HomeScreen(
                     }
                 }
 
-                // Rolling days: TODAY first, then next 7 days
+                // Week header with arrows (replaces horizontal swipe navigation)
+                item(key = "week_header") {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .liquidGlass(hazeState = hazeState, shape = CircleShape, cornerRadius = 22.dp)
+                                    .clickable(enabled = uiState.canGoPrevWeek) {
+                                        if (uiState.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onShiftWeek(-1L)
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "‹",
+                                    fontSize = 24.sp,
+                                    color = if (uiState.canGoPrevWeek) colors.textPrimary else colors.textSecondary.copy(alpha = 0.35f)
+                                )
+                            }
+
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { showWeekPicker = true }
+                                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                            ) {
+                                Text(
+                                    text = uiState.weekLabel,
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontSize = 22.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    ),
+                                    color = colors.textPrimary
+                                )
+                                if (uiState.weekDateRangeLabel.isNotBlank()) {
+                                    Text(
+                                        text = uiState.weekDateRangeLabel,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colors.textSecondary
+                                    )
+                                }
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .liquidGlass(hazeState = hazeState, shape = CircleShape, cornerRadius = 22.dp)
+                                    .clickable(enabled = uiState.canGoNextWeek) {
+                                        if (uiState.hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onShiftWeek(1L)
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "›",
+                                    fontSize = 24.sp,
+                                    color = if (uiState.canGoNextWeek) colors.textPrimary else colors.textSecondary.copy(alpha = 0.35f)
+                                )
+                            }
+                        }
+
+                        if (uiState.isCurrentWeek) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(colors.accent.copy(alpha = 0.14f))
+                                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.accent)
+                                )
+                                Text(
+                                    text = "THIS WEEK",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = colors.accent
+                                )
+                            }
+                        } else {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = uiState.weekRelativeLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.textSecondary
+                                )
+                                Text(
+                                    text = "Back to this week",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = colors.accent,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(colors.accent.copy(alpha = 0.12f))
+                                        .clickable { onExpandToday() }
+                                        .padding(horizontal = 10.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Pending from earlier (linked, NOT moved) — collapsible, hidden when empty
+                if (uiState.isCurrentWeek && uiState.overdueTasks.isNotEmpty()) {
+                    item(key = "pending_from_earlier") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .liquidGlass(hazeState = hazeState, cornerRadius = 22.dp)
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { pendingExpanded = !pendingExpanded },
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Pending from earlier (${uiState.overdueTasks.size})",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = colors.textSecondary
+                                )
+                                Text(
+                                    text = if (pendingExpanded) "Hide" else "Show",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.accent
+                                )
+                            }
+                            if (pendingExpanded) {
+                                uiState.overdueTasks.forEach { item ->
+                                    val origLabel = item.task.dueDate?.format(DateTimeFormatter.ofPattern("EEE d MMM")) ?: ""
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clickable { onOpenTaskDetail(item.task.id) }
+                                        ) {
+                                            Text(
+                                                text = item.task.title,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = colors.textPrimary,
+                                                maxLines = 1
+                                            )
+                                            if (origLabel.isNotBlank()) {
+                                                Text(
+                                                    text = origLabel,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = colors.textSecondary
+                                                )
+                                            }
+                                        }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Text(
+                                                text = "Done",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                color = colors.accent,
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .background(colors.accent.copy(alpha = 0.12f))
+                                                    .clickable { onToggleTaskDone(item.task.id, true) }
+                                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                                            )
+                                            Text(
+                                                text = "Move to today",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = colors.textSecondary,
+                                                modifier = Modifier
+                                                    .clip(CircleShape)
+                                                    .background(colors.surfaceFlat)
+                                                    .clickable { onMoveTaskToToday(item.task.id) }
+                                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Rolling days: TODAY first, then next 7 days (animated slide on week change)
                 item(key = "rolling_days") {
-                    BoldDaysList(
-                        days = uiState.rollingDays,
+                    AnimatedContent(
+                        targetState = uiState.weekStart to uiState.rollingDays,
+                        transitionSpec = {
+                            val dir = if (targetState.first.isAfter(initialState.first)) 1 else -1
+                            if (uiState.reduceMotion) {
+                                fadeIn(tween(150)) togetherWith fadeOut(tween(150))
+                            } else {
+                                (slideInHorizontally(tween(350)) { it * dir / 2 } + fadeIn(tween(260))) togetherWith
+                                    (slideOutHorizontally(tween(350)) { -it * dir / 2 } + fadeOut(tween(220)))
+                            }
+                        },
+                        label = "weekSlide"
+                    ) { (_, days) ->
+                        BoldDaysList(
+                            days = days,
                         expandedDate = uiState.expandedDate,
                         listColorMap = uiState.listColorMap,
                         hapticsEnabled = uiState.hapticsEnabled,
@@ -431,7 +732,10 @@ fun HomeScreen(
                             }
                         },
                         onDeleteTask = { item ->
-                            onDeleteTask(item.task.id)
+                            if (item.task.recurrenceSeriesId != null) {
+                                pendingRecurringDelete = item.task
+                            } else {
+                                onDeleteTask(item.task.id)
                             scope.launch {
                                 snackbarHostState.currentSnackbarData?.dismiss()
                                 val dismissJob = launch {
@@ -446,10 +750,46 @@ fun HomeScreen(
                                 dismissJob.cancel()
                                 if (res == SnackbarResult.ActionPerformed) onUndoDelete()
                             }
+                            }
                         },
                         onOpenTaskDetail = onOpenTaskDetail,
                         onReorderTasks = onReorderTasks
                     )
+                    }
+                }
+
+                // Anytime section (tasks with no date — never vanish)
+                if (uiState.anytimeTasks.isNotEmpty()) {
+                    item(key = "anytime_section") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .liquidGlass(hazeState = hazeState, cornerRadius = 22.dp)
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "ANYTIME",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = colors.textSecondary
+                            )
+                            uiState.anytimeTasks.forEach { item ->
+                                com.tikk.app.ui.components.TaskRow(
+                                    item = item,
+                                    listColorHex = uiState.listColorMap[item.task.listId],
+                                    hapticsEnabled = uiState.hapticsEnabled,
+                                    reduceMotion = uiState.reduceMotion,
+                                    selectionMode = selectionMode,
+                                    isSelected = item.task.id in selectedTaskIds,
+                                    onToggleSelect = { onToggleTaskSelection(item.task.id) },
+                                    onEnterSelection = { onSelectTasks(setOf(item.task.id)) },
+                                    onToggleDone = { done -> onToggleTaskDone(item.task.id, done) },
+                                    onClick = { onOpenTaskDetail(item.task.id) },
+                                    onDelete = { onDeleteTask(item.task.id) }
+                                )
+                            }
+                        }
+                    }
                 }
 
                 // Earlier this week: passed days of the current week, greyed (35%) under a 0.5dp hairline divider
@@ -460,11 +800,28 @@ fun HomeScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             HorizontalDivider(thickness = 0.5.dp, color = colors.divider)
-                            Text(
-                                text = "Earlier this week",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = colors.textSecondary
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Earlier this week",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = colors.textSecondary
+                                )
+                                if (uiState.rollingDays.isEmpty()) {
+                                    Text(
+                                        text = "Back to Today →",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colors.accent,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .clickable { onExpandToday() }
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
                         }
                     }
 

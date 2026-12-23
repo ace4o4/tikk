@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.1.4
+- Replaced horizontal swipe week navigation with arrow buttons (‹ / ›) and a clear "THIS WEEK" pill / relative week label.
+- Added smooth left/right slide transitions between weeks and a "Back to this week" action.
+- Changed "Carry over unfinished tasks" default to OFF so tasks stay on their exact day forever, and added a collapsible "Pending from earlier" section on Today with Done and Move to today actions.
+
+## 1.1.3
+- Fixed: days sometimes jumping into Earlier this week.
+- Added singleton TodayProvider (synchronized to local time zone, never a placeholder) and pure partitionWeek() with sanity guard and debug logging.
+- Fixed expandToday() and onDateRollover() to respect the Week starts on Sunday/Monday setting.
+
+## 1.1.2
+- Fixed: themes not applying; taps blocked by snow effect.
+- Added singleton ThemeRepository with 300 ms cross-fade across all 7 themes (Light & Dark variants) and live mini-preview gallery cards.
+- Made WinterSnowOverlay draw-only with root-level non-consuming pointer observation so buttons, checkboxes, tabs, and scrolling always work.
+
+## 1.1.1
+- Fixed: tasks no longer disappear at the start of a new day.
+- Unfinished tasks now carry over automatically to Today (with "From yesterday" / "Carried over N days" labels), or appear in an Overdue section when carry-over is disabled in Settings.
+- Completed tasks stay on their completion date across week boundaries, and dateless tasks live in an Anytime section.
+
+## 1.1.0
+- Quick add from anywhere: Glance Today (4x2) & Progress Orb (2x2) widgets, Quick Settings tile, App Shortcuts, Share target, and inline notification reply
+- Smart offline natural language parser supporting English & Hinglish dates, times, priorities, tags, and repeat rules
+- Recurring tasks with flexible schedules, lazy materialization, exceptions, and edit/delete scopes
+- Custom themes gallery (Default, Midnight, Sakura, Mint, Sunset, Mono) plus animated Winter snow theme with physics
+- Tikk Wrapped year-in-review story with local 1080x1920 shareable cards
+- Robustness: startup database integrity check, backup re-read verification, adaptive frame-time quality, and automated CI checks
+
 ## 1.0.2
 - Rewrote Status Island with smooth draw-phase droplet-to-capsule animation, zero recomposition jitter, and live today-only water progress
 - Separated debug builds ("Tikk Dev", distinct icon tint, updates disabled) from release builds so both can be installed side-by-side

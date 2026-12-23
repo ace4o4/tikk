@@ -1,5 +1,7 @@
 package com.tikk.app.ui.mascot
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -11,8 +13,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlin.math.abs
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Button
@@ -44,13 +52,17 @@ import kotlin.math.roundToInt
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun BloopPlaygroundScreen(
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onUnlockPixelBloop: () -> Unit = {}
 ) {
     var sliderProgress by remember { mutableFloatStateOf(55f) }
     var hasOverdue by remember { mutableStateOf(false) }
     var forceNight by remember { mutableStateOf(false) }
     var isEmptyList by remember { mutableStateOf(false) }
     var reduceMotion by remember { mutableStateOf(false) }
+    var pixelMode by remember { mutableStateOf(false) }
+    val swipeHistory = remember { androidx.compose.runtime.mutableStateListOf<String>() }
+    val konamiSeq = remember { listOf("UP", "UP", "DOWN", "DOWN", "LEFT", "RIGHT") }
 
     val mainController = rememberBloopController(BloopMood.Focused)
 
@@ -97,15 +109,73 @@ fun BloopPlaygroundScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .pointerInput(Unit) {
+                                var totalDx = 0f
+                                var totalDy = 0f
+                                detectDragGestures(
+                                    onDragStart = { totalDx = 0f; totalDy = 0f },
+                                    onDrag = { _, drag -> totalDx += drag.x; totalDy += drag.y },
+                                    onDragEnd = {
+                                        val dir = if (abs(totalDx) > abs(totalDy)) {
+                                            if (totalDx > 40f) "RIGHT" else if (totalDx < -40f) "LEFT" else null
+                                        } else {
+                                            if (totalDy > 40f) "DOWN" else if (totalDy < -40f) "UP" else null
+                                        }
+                                        if (dir != null) {
+                                            swipeHistory.add(dir)
+                                            if (swipeHistory.size > konamiSeq.size) swipeHistory.removeAt(0)
+                                            if (swipeHistory.toList() == konamiSeq) {
+                                                pixelMode = !pixelMode
+                                                onUnlockPixelBloop()
+                                                swipeHistory.clear()
+                                            }
+                                        }
+                                    }
+                                )
+                            }
                             .padding(20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Bloop(
-                            controller = mainController,
-                            size = 150.dp,
-                            reduceMotionOverride = reduceMotion,
-                            progressPercentage = sliderProgress.roundToInt()
-                        )
+                        if (pixelMode) {
+                            Canvas(modifier = Modifier.size(150.dp)) {
+                                val cell = size.minDimension / 12f
+                                val body = Color(0xFF7C96FF)
+                                val shade = Color(0xFF5B7CF0)
+                                val eye = Color(0xFF1F2433)
+                                val rows = listOf(
+                                    "...BBBBBB...",
+                                    "..BBBBBBBB..",
+                                    ".BBBBBBBBBB.",
+                                    ".BBBEBBBEBB.",
+                                    "BBBBBBBBBBBB",
+                                    "BBBBBBBBBBBB",
+                                    "SBBBBBBBBBBS",
+                                    ".BBBBBBBBBB.",
+                                    "..BBB..BBB..",
+                                    "..SSS..SSS.."
+                                )
+                                rows.forEachIndexed { r, row ->
+                                    row.forEachIndexed { c, ch ->
+                                        val col = when (ch) {
+                                            'B' -> body
+                                            'S' -> shade
+                                            'E' -> eye
+                                            else -> null
+                                        }
+                                        if (col != null) {
+                                            drawRect(col, Offset(c * cell, (r + 1) * cell), Size(cell + 0.5f, cell + 0.5f))
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            Bloop(
+                                controller = mainController,
+                                size = 150.dp,
+                                reduceMotionOverride = reduceMotion,
+                                progressPercentage = sliderProgress.roundToInt()
+                            )
+                        }
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = "Mood: ${computedMood.name} · ${sliderProgress.roundToInt()}%",

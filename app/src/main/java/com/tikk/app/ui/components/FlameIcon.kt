@@ -30,7 +30,8 @@ fun FlameIcon(
     modifier: Modifier = Modifier,
     size: Dp = 28.dp,
     animateFlicker: Boolean = true,
-    solidTint: Color? = null
+    solidTint: Color? = null,
+    isCoolFlame: Boolean = false
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "flameFlicker")
     val flickerY by infiniteTransition.animateFloat(
@@ -87,6 +88,17 @@ fun FlameIcon(
             if (solidTint != null) {
                 drawPath(outerPath, color = solidTint)
                 drawPath(innerPath, color = Color.White.copy(alpha = 0.35f))
+            } else if (isCoolFlame) {
+                drawPath(
+                    outerPath,
+                    brush = Brush.verticalGradient(listOf(Color(0xFF56CCF2), Color(0xFF2F80ED)))
+                )
+                drawPath(
+                    innerPath,
+                    brush = Brush.verticalGradient(
+                        listOf(Color(0xFFE0F7FF), Color(0xFF56CCF2).copy(alpha = 0.85f))
+                    )
+                )
             } else {
                 drawPath(
                     outerPath,

@@ -44,6 +44,7 @@ import com.tikk.app.domain.ProgressResult
 import com.tikk.app.domain.TaskProgressInput
 import com.tikk.app.ui.mascot.BloopBitmapRenderer
 import com.tikk.app.ui.mascot.BloopMoods
+import com.tikk.app.ui.quickadd.QuickAddActivity
 import java.time.LocalDate
 
 private val TaskIdKey = ActionParameters.Key<Long>("task_id")
@@ -76,7 +77,7 @@ class TikkWidget : GlanceAppWidget() {
             .map { it.task }
             .filter { !it.isDone && (it.listId == TikkDatabase.TODAY_LIST_ID || it.dueDate == today) }
             .sortedBy { it.sortOrder }
-            .take(3)
+            .take(5)
         val hasOverdue = allTasks.any { !it.task.isDone && it.task.dueDate != null && it.task.dueDate.isBefore(today) }
         val mood = BloopMoods.determineMood(
             totalTasks = progress.totalCount,
@@ -104,66 +105,94 @@ private fun TikkWidgetContent(
     bloopBitmap: Bitmap
 ) {
     val openAppIntent = Intent(context, MainActivity::class.java)
-    val bg = ColorProvider(Color(0xFF18181F))
-    val textPrimary = ColorProvider(Color(0xFFF2F2F5))
-    val textSecondary = ColorProvider(Color(0xFF9A9AA8))
-    val accent = ColorProvider(Color(0xFFA55EFF))
+    val quickAddIntent = Intent(context, QuickAddActivity::class.java)
+    val bg = ColorProvider(Color(0xFF14182B))
+    val textPrimary = ColorProvider(Color(0xFFF5F5F7))
+    val textSecondary = ColorProvider(Color(0xFF8E8E93))
+    val accent = ColorProvider(Color(0xFF5B7CFF))
     val success = ColorProvider(Color(0xFF2ECC71))
+    val trackBg = ColorProvider(Color(0xFF232946))
 
-    Row(
+    Column(
         modifier = GlanceModifier
             .fillMaxSize()
             .background(bg)
             .padding(14.dp)
-            .clickable(actionStartActivity(openAppIntent)),
-        verticalAlignment = Alignment.CenterVertically
+            .clickable(actionStartActivity(openAppIntent))
     ) {
-        // Left: Bloop + Progress summary badge
-        Column(
-            modifier = GlanceModifier.width(92.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+        // Header: Bloop + Today % + water bar + "+" button
+        Row(
+            modifier = GlanceModifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Image(
                 provider = ImageProvider(bloopBitmap),
                 contentDescription = "Bloop mascot",
-                modifier = GlanceModifier.size(48.dp)
+                modifier = GlanceModifier.size(34.dp)
             )
-            Text(
-                text = "${progress.percentage}%",
-                style = TextStyle(
-                    color = if (progress.totalCount > 0 && progress.percentage == 100) success else accent,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold
+            Spacer(modifier = GlanceModifier.width(8.dp))
+            Column(modifier = GlanceModifier.defaultWeight()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "Today · ${progress.percentage}%",
+                        style = TextStyle(
+                            color = if (progress.totalCount > 0 && progress.percentage == 100) success else textPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                }
+                Spacer(modifier = GlanceModifier.height(4.dp))
+                Box(
+                    modifier = GlanceModifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .background(trackBg)
+                ) {
+                    val fillFraction = (progress.percentage / 100f).coerceIn(0f, 1f)
+                    if (fillFraction > 0f) {
+                        Box(
+                            modifier = GlanceModifier
+                                .width((160 * fillFraction).dp)
+                                .height(6.dp)
+                                .background(if (progress.percentage >= 100) success else accent)
+                        ) {}
+                    }
+                }
+            }
+            Spacer(modifier = GlanceModifier.width(8.dp))
+            Box(
+                modifier = GlanceModifier
+                    .size(30.dp)
+                    .background(accent)
+                    .clickable(actionStartActivity(quickAddIntent)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "+",
+                    style = TextStyle(color = ColorProvider(Color.White), fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 )
-            )
-            Text(
-                text = if (progress.totalCount == 0) "No tasks" else "${progress.doneCount}/${progress.totalCount}",
-                style = TextStyle(
-                    color = textSecondary,
-                    fontSize = 11.sp
-                )
-            )
+            }
         }
 
-        Spacer(modifier = GlanceModifier.width(10.dp))
+        Spacer(modifier = GlanceModifier.height(8.dp))
 
-        // Right: Top 3 open tasks
+        // Up to 5 open tasks with tappable checkboxes
         Column(
-            modifier = GlanceModifier.defaultWeight(),
-            verticalAlignment = Alignment.CenterVertically
+            modifier = GlanceModifier.fillMaxWidth().defaultWeight(),
+            verticalAlignment = Alignment.Top
         ) {
             if (openTasks.isEmpty()) {
                 Text(
-                    text = if (progress.totalCount == 0) "Add a task in Tikk" else "All done! 🎉",
-                    style = TextStyle(color = textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    text = if (progress.totalCount == 0) "Tap + to add a task" else "All done for today!",
+                    style = TextStyle(color = textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 )
             } else {
                 openTasks.forEach { task ->
                     Row(
                         modifier = GlanceModifier
                             .fillMaxWidth()
-                            .padding(vertical = 3.dp)
+                            .padding(vertical = 2.dp)
                             .clickable(
                                 actionRunCallback<ToggleTaskAction>(
                                     actionParametersOf(TaskIdKey to task.id)
@@ -174,7 +203,7 @@ private fun TikkWidgetContent(
                         Box(
                             modifier = GlanceModifier
                                 .size(18.dp)
-                                .background(ColorProvider(Color(0xFF2C2C38))),
+                                .background(trackBg),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(

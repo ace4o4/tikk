@@ -66,14 +66,29 @@ fun splitCurrentWeekDays(weekDays: List<DaySectionUi>): Pair<List<DaySectionUi>,
     return upcomingAndToday to earlierThisWeek
 }
 
+fun relativeWeekLabel(weeksDiff: Long): String = when {
+    weeksDiff == 0L -> "THIS WEEK"
+    weeksDiff == -1L -> "Last week"
+    weeksDiff == 1L -> "Next week"
+    weeksDiff < -1L -> "${-weeksDiff} weeks ago"
+    else -> "In $weeksDiff weeks"
+}
+
 data class HomeUiState(
     val userName: String = "",
     val weekStart: LocalDate = LocalDate.now().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)),
     val weekLabel: String = "",
+    val weekDateRangeLabel: String = "",
+    val weekRelativeLabel: String = "THIS WEEK",
+    val isCurrentWeek: Boolean = true,
+    val canGoPrevWeek: Boolean = true,
+    val canGoNextWeek: Boolean = true,
     val expandedDate: LocalDate? = LocalDate.now(),
     val weekDays: List<DaySectionUi> = emptyList(),
     val rollingDays: List<DaySectionUi> = emptyList(),
     val pastDays: List<DaySectionUi> = emptyList(),
+    val overdueTasks: List<TaskWithSubtasks> = emptyList(),
+    val anytimeTasks: List<TaskWithSubtasks> = emptyList(),
     val weekBubbles: List<WeekDayBubble> = emptyList(),
     val todayProgress: ProgressResult = ProgressResult(0, 0, 0, 0f),
     val currentStreak: Int = 0,
@@ -101,16 +116,19 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val calculator = app.container.progressCalculator
     private val preferences = app.container.userPreferences
 
+    private val todayProvider = app.container.todayProvider
     private val selectedWeekStart = MutableStateFlow(
-        LocalDate.now().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        todayProvider.current().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
     )
-    private val expandedDate = MutableStateFlow<LocalDate?>(LocalDate.now())
+    private val expandedDate = MutableStateFlow<LocalDate?>(todayProvider.current())
     private val confettiTrigger = MutableStateFlow(false)
-    private val todayTicker = MutableStateFlow(LocalDate.now())
+    private val todayTicker = todayProvider.today
     private val selectedTaskIdsFlow = MutableStateFlow<Set<Long>>(emptySet())
     private val dayCelebrationFlow = MutableStateFlow<DayCompleteInfo?>(null)
     private val weekCelebrationFlow = MutableStateFlow<WeekCompleteInfo?>(null)
     private val hungryBloopTaskIdFlow = MutableStateFlow<Long?>(null)
+    val snowstormActive = MutableStateFlow(false)
+    val wish1111Active = MutableStateFlow(false)
 
     private var lastDeletedSnapshot: TaskWithSubtasks? = null
     private var lastDeletedBatch: List<TaskWithSubtasks> = emptyList()
@@ -118,7 +136,25 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch {
             repository.ensureDefaultLists()
-            repository.recordTodaySnapshot()
+            val initSettings = preferences.settings.first()
+            repository.performDayRollover(
+                clock = app.container.clock,
+                carryOverEnabled = initSettings.carryOverUnfinishedTasks
+            )
+            val today = com.tikk.app.domain.RolloverProcessor.todayLocal(app.container.clock)
+            repository.materializeRecurrences(today.minusDays(7), today.plusDays(14))
+            repository.recordTodaySnapshot(today)
+        }
+        // Midnight watcher while app is open
+        viewModelScope.launch {
+            while (true) {
+                val zone = app.container.clock.zone
+                val nowZoned = java.time.ZonedDateTime.now(app.container.clock)
+                val nextMidnight = nowZoned.toLocalDate().plusDays(1).atStartOfDay(zone).plusSeconds(1)
+                val waitMs = java.time.Duration.between(nowZoned, nextMidnight).toMillis().coerceAtLeast(1000L)
+                kotlinx.coroutines.delay(waitMs)
+                onDateRollover(LocalDate.now(app.container.clock))
+            }
         }
     }
 
@@ -153,18 +189,25 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
         val listColorMap = lists.associate { it.id to it.colorHex }
 
-        // Group tasks by effective date (dueDate ?: today for Today list, else dueDate ?: createdDate)
-        fun effectiveDate(item: TaskWithSubtasks): LocalDate {
-            return item.task.dueDate ?: if (item.task.listId == TikkDatabase.TODAY_LIST_ID) {
-                today
-            } else {
-                java.time.Instant.ofEpochMilli(item.task.createdAt)
-                    .atZone(java.time.ZoneId.systemDefault())
-                    .toLocalDate()
+        val zoneId = app.container.clock.zone
+
+        // Completed tasks stay on their completedAt local date; scheduled tasks on dueDate
+        fun effectiveDate(item: TaskWithSubtasks): LocalDate? {
+            val t = item.task
+            if (t.isDone) {
+                return com.tikk.app.domain.RolloverProcessor.completedLocalDate(t, zoneId)
             }
+            return t.dueDate
         }
 
-        val tasksByDate = allTasks.groupBy { effectiveDate(it) }
+        val tasksByDate = allTasks.mapNotNull { item ->
+            effectiveDate(item)?.let { d -> d to item }
+        }.groupBy({ it.first }, { it.second })
+
+        val anytimeTasks = allTasks.filter { !it.task.isDone && it.task.dueDate == null }
+        val overdueTasks = if (!settings.carryOverUnfinishedTasks) {
+            allTasks.filter { !it.task.isDone && it.task.dueDate != null && it.task.dueDate.isBefore(today) }
+        } else emptyList()
 
         fun buildDaySection(date: LocalDate): DaySectionUi {
             val dayTasks = tasksByDate[date].orEmpty()
@@ -196,8 +239,19 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val weekDays = (0L..6L).map { offset -> buildDaySection(weekStart.plusDays(offset)) }
-        // Current week ONLY: Today + upcoming days on top, passed days of this week under hairline divider
-        val (rollingDays, pastDays) = splitCurrentWeekDays(weekDays)
+        val expectedCurrentWeekStart = today.with(TemporalAdjusters.previousOrSame(firstDayOfWeek))
+        val isCurrentWeek = weekStart == expectedCurrentWeekStart
+        val sections = com.tikk.app.domain.partitionWeek(
+            days = weekDays,
+            today = today,
+            weekStartsOn = firstDayOfWeek,
+            isCurrentWeekView = isCurrentWeek,
+            trigger = todayProvider.lastTrigger.value,
+            onDebugLog = if (com.tikk.app.BuildConfig.DEBUG) { msg -> android.util.Log.d("TikkWeek", msg) } else null,
+            onSanityError = { msg -> android.util.Log.e("TikkWeek", msg) }
+        )
+        val rollingDays = sections.todayAndUpcoming
+        val pastDays = sections.earlierThisWeek
 
         val todayInputs = tasksByDate[today].orEmpty().map {
             TaskProgressInput(
@@ -265,9 +319,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
         val doneThisMonth = allTasks.count { item ->
             if (!item.task.isDone) return@count false
-            val d = item.task.completedAt?.let {
-                java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
-            } ?: effectiveDate(item)
+            val d = effectiveDate(item) ?: return@count false
             d.year == today.year && d.month == today.month
         }
         val totalAllTime = allTasks.count { it.task.isDone }
@@ -276,15 +328,35 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         val weekOfYear = weekStart.get(WeekFields.of(Locale.getDefault()).weekOfWeekBasedYear())
         val monthYear = weekStart.format(DateTimeFormatter.ofPattern("MMM yyyy")).uppercase(Locale.getDefault())
         val weekLabel = "WEEK $weekOfYear · $monthYear"
+        val weekEnd = weekStart.plusDays(6)
+        val weekDateRangeLabel = if (weekStart.month == weekEnd.month) {
+            "${weekStart.dayOfMonth}–${weekEnd.dayOfMonth} ${weekEnd.format(DateTimeFormatter.ofPattern("MMM")).uppercase(Locale.getDefault())}"
+        } else {
+            "${weekStart.format(DateTimeFormatter.ofPattern("d MMM")).uppercase(Locale.getDefault())} – ${weekEnd.format(DateTimeFormatter.ofPattern("d MMM")).uppercase(Locale.getDefault())}"
+        }
+        val weeksDiff = java.time.temporal.ChronoUnit.WEEKS.between(expectedCurrentWeekStart, weekStart)
+        val weekRelativeLabel = relativeWeekLabel(weeksDiff)
+        val oldestTaskDate = allTasks.mapNotNull { it.task.dueDate }.minOrNull() ?: today
+        val minWeekStart = oldestTaskDate.with(TemporalAdjusters.previousOrSame(firstDayOfWeek)).minusWeeks(1)
+        val maxWeekStart = expectedCurrentWeekStart.plusWeeks(52)
+        val canGoPrevWeek = weekStart.isAfter(minWeekStart)
+        val canGoNextWeek = weekStart.isBefore(maxWeekStart)
 
         HomeUiState(
             userName = settings.userName,
             weekStart = weekStart,
             weekLabel = weekLabel,
+            weekDateRangeLabel = weekDateRangeLabel,
+            weekRelativeLabel = weekRelativeLabel,
+            isCurrentWeek = isCurrentWeek,
+            canGoPrevWeek = canGoPrevWeek,
+            canGoNextWeek = canGoNextWeek,
             expandedDate = expanded,
             weekDays = weekDays,
             rollingDays = rollingDays,
             pastDays = pastDays,
+            overdueTasks = overdueTasks,
+            anytimeTasks = anytimeTasks,
             weekBubbles = weekBubbles,
             todayProgress = todayProgress,
             currentStreak = currentStreak,
@@ -320,6 +392,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             next
         }
+        viewModelScope.launch {
+            repository.materializeRecurrences(next, next.plusDays(13))
+        }
     }
 
     fun jumpToWeek(monday: LocalDate) {
@@ -330,6 +405,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             monday
         }
+        viewModelScope.launch {
+            repository.materializeRecurrences(monday, monday.plusDays(13))
+        }
     }
 
     fun toggleExpandedDay(date: LocalDate) {
@@ -337,8 +415,9 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun expandToday() {
-        val today = LocalDate.now()
-        selectedWeekStart.value = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val today = todayProvider.refresh("expandToday")
+        val firstDay = if (uiState.value.weekStart.dayOfWeek == DayOfWeek.SUNDAY) DayOfWeek.SUNDAY else DayOfWeek.MONDAY
+        selectedWeekStart.value = today.with(TemporalAdjusters.previousOrSame(firstDay))
         expandedDate.value = today
     }
 
@@ -349,25 +428,50 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         dueDate: LocalDate?,
         reminderAt: Long?,
         priority: Int,
-        subtasks: List<String>
+        subtasks: List<String>,
+        recurrenceSpec: com.tikk.app.domain.NlpRecurrenceSpec? = null
     ) {
         val targetDate = dueDate ?: expandedDate.value ?: LocalDate.now()
         viewModelScope.launch {
-            val newId = repository.addTask(
-                listId = listId,
-                title = title,
-                notes = notes,
-                dueDate = targetDate,
-                reminderAt = reminderAt,
-                priority = priority,
-                subtaskTitles = subtasks
-            )
-            if (reminderAt != null) {
-                ReminderScheduler.schedule(app, newId, title, reminderAt)
-            }
-            if (title.trim().equals("bloop", ignoreCase = true)) {
-                preferences.unlockSecret("hungry_bloop")
-                hungryBloopTaskIdFlow.value = newId
+            if (recurrenceSpec != null) {
+                val reminderMins = reminderAt?.let {
+                    val lt = java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalTime()
+                    lt.hour * 60 + lt.minute
+                }
+                val series = com.tikk.app.domain.RecurrenceEngine.fromNlpSpec(
+                    spec = recurrenceSpec,
+                    startDate = targetDate,
+                    listId = listId,
+                    title = title,
+                    notes = notes,
+                    priority = priority,
+                    reminderMinutesOfDay = reminderMins
+                )
+                repository.createRecurringSeries(series, targetDate, targetDate.plusDays(13))
+            } else {
+                val newId = repository.addTask(
+                    listId = listId,
+                    title = title,
+                    notes = notes,
+                    dueDate = targetDate,
+                    reminderAt = reminderAt,
+                    priority = priority,
+                    subtaskTitles = subtasks
+                )
+                if (reminderAt != null) {
+                    ReminderScheduler.schedule(app, newId, title, reminderAt)
+                }
+                if (title.trim().equals("bloop", ignoreCase = true)) {
+                    preferences.unlockSecret("hungry_bloop")
+                    hungryBloopTaskIdFlow.value = newId
+                } else if (title.trim().equals("let it snow", ignoreCase = true) || title.trim().equals("snow", ignoreCase = true)) {
+                    preferences.unlockSecret("snowstorm")
+                    snowstormActive.value = true
+                    viewModelScope.launch {
+                        kotlinx.coroutines.delay(10_000L)
+                        snowstormActive.value = false
+                    }
+                }
             }
             TikkWidgetUpdater.requestUpdate(app)
         }
@@ -439,6 +543,18 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             if (isDone) {
                 ReminderScheduler.cancel(app, taskId)
                 androidx.core.app.NotificationManagerCompat.from(app).cancel(taskId.toInt())
+                val nowTime = java.time.LocalTime.now()
+                if ((nowTime.hour == 11 || nowTime.hour == 23) && nowTime.minute == 11) {
+                    preferences.unlockSecret("wish_1111")
+                    wish1111Active.value = true
+                    viewModelScope.launch {
+                        kotlinx.coroutines.delay(3500L)
+                        wish1111Active.value = false
+                    }
+                }
+                if (nowTime.hour == 0 && nowTime.minute in 0..5) {
+                    preferences.unlockSecret("night_owl")
+                }
                 checkCelebration()
             } else {
                 val task = repository.getTaskById(taskId)
@@ -500,6 +616,13 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun triggerCoolFlame() {
+        viewModelScope.launch {
+            preferences.setCoolFlameDate(LocalDate.now().toString())
+            preferences.unlockSecret("cool_flame")
+        }
+    }
+
     fun dismissDayCelebration() {
         dayCelebrationFlow.value = null
     }
@@ -516,6 +639,14 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             lastDeletedSnapshot = repository.deleteTask(taskId)
             ReminderScheduler.cancel(app, taskId)
+            TikkWidgetUpdater.requestUpdate(app)
+        }
+    }
+
+    fun deleteRecurringTask(task: com.tikk.app.data.entities.Task, scope: com.tikk.app.data.entities.RecurrenceScope) {
+        viewModelScope.launch {
+            repository.deleteRecurringTask(task, scope)
+            ReminderScheduler.cancel(app, task.id)
             TikkWidgetUpdater.requestUpdate(app)
         }
     }
@@ -544,15 +675,29 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     fun moveTaskToDate(taskId: Long, targetDate: LocalDate) {
         viewModelScope.launch {
             val task = repository.getTaskById(taskId) ?: return@launch
-            repository.updateTask(task.copy(dueDate = targetDate))
+            repository.updateTask(task.copy(dueDate = targetDate, originalDate = null))
             TikkWidgetUpdater.requestUpdate(app)
         }
     }
 
-    fun onDateRollover(newToday: LocalDate = LocalDate.now()) {
-        todayTicker.value = newToday
+    fun moveTaskToToday(taskId: Long) {
+        moveTaskToDate(taskId, todayProvider.current())
+    }
+
+    fun onDateRollover(newToday: LocalDate = todayProvider.refresh("rollover")) {
+        todayProvider.refresh("rollover")
+        val firstDay = if (uiState.value.weekStart.dayOfWeek == DayOfWeek.SUNDAY) DayOfWeek.SUNDAY else DayOfWeek.MONDAY
         expandedDate.value = newToday
-        selectedWeekStart.value = newToday.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        selectedWeekStart.value = newToday.with(TemporalAdjusters.previousOrSame(firstDay))
+        viewModelScope.launch {
+            val s = preferences.settings.first()
+            repository.performDayRollover(
+                clock = app.container.clock,
+                carryOverEnabled = s.carryOverUnfinishedTasks
+            )
+            repository.materializeRecurrences(newToday.minusDays(7), newToday.plusDays(14))
+            TikkWidgetUpdater.requestUpdate(app)
+        }
     }
 
     fun markTasksDone(ids: Set<Long>) {
