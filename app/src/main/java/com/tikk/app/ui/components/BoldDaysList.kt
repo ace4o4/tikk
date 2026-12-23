@@ -176,7 +176,7 @@ private fun DayAccordionRow(
         Modifier
             .fillMaxWidth()
             .padding(vertical = 8.dp)
-            .snowSurface(snowState, "day_${day.date}", 22.dp)
+            .snowSurface(snowState, "home/day/${day.date}", 22.dp)
             .liquidGlass(hazeState = hazeState, shape = RoundedCornerShape(22.dp), cornerRadius = 22.dp)
             .background(colors.accent.copy(alpha = 0.06f))
             .padding(horizontal = 14.dp, vertical = 14.dp)

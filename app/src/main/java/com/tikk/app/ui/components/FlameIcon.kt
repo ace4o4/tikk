@@ -31,12 +31,13 @@ fun FlameIcon(
     size: Dp = 28.dp,
     animateFlicker: Boolean = true,
     solidTint: Color? = null,
-    isCoolFlame: Boolean = false
+    isCoolFlame: Boolean = false,
+    showGlow: Boolean = false
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "flameFlicker")
     val flickerY by infiniteTransition.animateFloat(
-        initialValue = 0.96f,
-        targetValue = 1.05f,
+        initialValue = 0.95f,
+        targetValue = 1.06f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 1100, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
@@ -44,8 +45,8 @@ fun FlameIcon(
         label = "flickerY"
     )
     val flickerX by infiniteTransition.animateFloat(
-        initialValue = 1.02f,
-        targetValue = 0.97f,
+        initialValue = 1.03f,
+        targetValue = 0.96f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
@@ -61,6 +62,19 @@ fun FlameIcon(
     Canvas(modifier = modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
+
+        if (showGlow) {
+            val glowColor = if (isCoolFlame) Color(0xFF56CCF2) else Color(0xFFFF8A3D)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(glowColor.copy(alpha = 0.18f), Color.Transparent),
+                    center = Offset(w * 0.5f, h * 0.58f),
+                    radius = maxOf(w, h) * 0.72f
+                ),
+                center = Offset(w * 0.5f, h * 0.58f),
+                radius = maxOf(w, h) * 0.72f
+            )
+        }
 
         // Outer flame with 3 distinct tongues
         outerPath.reset()

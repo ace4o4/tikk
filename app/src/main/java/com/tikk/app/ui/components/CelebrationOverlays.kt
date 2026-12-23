@@ -276,7 +276,7 @@ fun WeekCompleteOverlay(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     if (isLit) {
-                                        FlameIcon(size = 20.dp, animateFlicker = !reduceMotion)
+                                        FlameIcon(size = 22.dp, animateFlicker = !reduceMotion)
                                     }
                                 }
                                 Text(

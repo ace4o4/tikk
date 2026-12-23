@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.5
+- Fixed: week slide animation no longer plays on task create, tick, untick, edit, or delete (now keyed strictly on selected week).
+- Added spring + fade + SizeTransform(clip = false) transition when changing weeks via arrows, "Back to this week", or the week picker.
+
 ## 1.1.4
 - Replaced horizontal swipe week navigation with arrow buttons (‹ / ›) and a clear "THIS WEEK" pill / relative week label.
 - Added smooth left/right slide transitions between weeks and a "Back to this week" action.

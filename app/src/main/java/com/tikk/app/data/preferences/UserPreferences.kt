@@ -31,10 +31,10 @@ enum class EffectsQuality(val label: String) {
     LOW("Low")
 }
 
-enum class WinterSnowIntensity(val label: String, val flakeCount: Int) {
-    LIGHT("Light", 60),
-    NORMAL("Normal", 95),
-    HEAVY("Heavy", 140)
+enum class WinterSnowIntensity(val label: String, val flakeCount: Int, val secondsToFull: Float = 18f) {
+    LIGHT("Slow", 45, 30f),
+    NORMAL("Normal", 60, 18f),
+    HEAVY("Fast", 70, 10f)
 }
 
 enum class BloopStyle(val label: String) {

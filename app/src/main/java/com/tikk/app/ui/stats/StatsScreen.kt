@@ -238,7 +238,7 @@ fun StatsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                FlameIcon(size = 34.dp, animateFlicker = !reduceMotion && uiState.currentStreak > 0)
+                                FlameIcon(size = 44.dp, animateFlicker = !reduceMotion && uiState.currentStreak > 0, showGlow = uiState.currentStreak > 0)
                                 Text(
                                     text = "${uiState.currentStreak}",
                                     style = MaterialTheme.typography.displayLarge,
@@ -516,7 +516,7 @@ private fun MonthStatsSection(
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (cell.isPast && (cell.is100Percent || cell.hasCompletedAny)) {
-                                    FlameIcon(size = 16.dp, animateFlicker = false)
+                                    FlameIcon(size = 14.dp, animateFlicker = false)
                                 } else {
                                     Text(
                                         text = "${cell.date.dayOfMonth}",

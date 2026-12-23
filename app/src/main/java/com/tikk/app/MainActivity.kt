@@ -252,7 +252,7 @@ class MainActivity : ComponentActivity() {
                 val density = androidx.compose.ui.platform.LocalDensity.current
                 val snowState = remember(density) { com.tikk.app.ui.components.SnowState(density.density) }
                 val isWinterSnow = themeSettings.selectedTheme == com.tikk.app.ui.theme.AppThemePalette.WINTER
-                val snowFlakes = if (themeSettings.snowIntensity == com.tikk.app.data.preferences.WinterSnowIntensity.LIGHT) 45 else 70
+                val snowFlakes = themeSettings.snowIntensity.flakeCount
                 androidx.compose.runtime.CompositionLocalProvider(
                     com.tikk.app.ui.components.LocalSnowState provides (if (isWinterSnow) snowState else null)
                 ) {
@@ -263,6 +263,7 @@ class MainActivity : ComponentActivity() {
                     tiltEffects = themeSettings.tiltEffects,
                     reduceMotion = settings.reduceMotion,
                     flakeCount = snowFlakes,
+                    secondsToFull = themeSettings.snowIntensity.secondsToFull,
                     onPointerReadOnly = boostRefresh
                 ) {
                 Box(modifier = Modifier.fillMaxSize()) {
@@ -374,6 +375,7 @@ private fun TikkRoot(
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
+    com.tikk.app.ui.components.LocalSnowState.current?.currentRoute = currentRoute ?: "home"
 
     val homeViewModel: HomeViewModel = viewModel(factory = HomeViewModel.Factory(app))
     val plansViewModel: PlansViewModel = viewModel(factory = PlansViewModel.Factory(app))
@@ -961,7 +963,7 @@ private fun FloatingGlassNavRow(
             modifier = Modifier
                 .weight(1f)
                 .height(60.dp)
-                .snowSurface(com.tikk.app.ui.components.LocalSnowState.current, "nav_bar", 30.dp)
+                .snowSurface(com.tikk.app.ui.components.LocalSnowState.current, "global/nav_bar", 30.dp)
                 .liquidGlass(
                     hazeState = hazeState,
                     shape = CircleShape,

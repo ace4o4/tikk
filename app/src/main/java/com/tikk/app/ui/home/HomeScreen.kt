@@ -4,6 +4,9 @@ import android.app.DatePickerDialog
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -348,39 +351,19 @@ fun HomeScreen(
                             }
                         }
                     } else {
-                        Column(
+                        Row(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             CalmHomeGreeting(userName = uiState.userName)
 
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = colors.pillBlack,
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .clickable { showWeekPicker = true }
-                                ) {
-                                    Text(
-                                        text = uiState.weekLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = colors.pillText,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                                    )
-                                }
-
-                                SunMoonThemeButton(
-                                    currentMode = themeMode,
-                                    hazeState = hazeState,
-                                    reduceMotion = uiState.reduceMotion,
-                                    onSelectMode = onThemeModeChange
-                                )
-                            }
+                            SunMoonThemeButton(
+                                currentMode = themeMode,
+                                hazeState = hazeState,
+                                reduceMotion = uiState.reduceMotion,
+                                onSelectMode = onThemeModeChange
+                            )
                         }
                     }
                 }
@@ -688,23 +671,30 @@ fun HomeScreen(
                     }
                 }
 
-                // Rolling days: TODAY first, then next 7 days (animated slide on week change)
+                // Rolling days: animate ONLY when weekStart changes (never on task updates)
                 item(key = "rolling_days") {
                     AnimatedContent(
-                        targetState = uiState.weekStart to uiState.rollingDays,
+                        targetState = uiState.weekStart,
                         transitionSpec = {
-                            val dir = if (targetState.first.isAfter(initialState.first)) 1 else -1
+                            val dir = if (targetState.isAfter(initialState)) 1 else -1
                             if (uiState.reduceMotion) {
                                 fadeIn(tween(150)) togetherWith fadeOut(tween(150))
                             } else {
-                                (slideInHorizontally(tween(350)) { it * dir / 2 } + fadeIn(tween(260))) togetherWith
-                                    (slideOutHorizontally(tween(350)) { -it * dir / 2 } + fadeOut(tween(220)))
+                                (slideInHorizontally(
+                                    spring(dampingRatio = 0.85f, stiffness = 380f)
+                                ) { it * dir } + fadeIn(tween(200)))
+                                    .togetherWith(
+                                        slideOutHorizontally(
+                                            spring(dampingRatio = 0.85f, stiffness = 380f)
+                                        ) { -it * dir } + fadeOut(tween(150))
+                                    )
+                                    .using(SizeTransform(clip = false))
                             }
                         },
                         label = "weekSlide"
-                    ) { (_, days) ->
+                    ) { _ ->
                         BoldDaysList(
-                            days = days,
+                            days = uiState.rollingDays,
                         expandedDate = uiState.expandedDate,
                         listColorMap = uiState.listColorMap,
                         hapticsEnabled = uiState.hapticsEnabled,

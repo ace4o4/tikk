@@ -400,7 +400,7 @@ fun SettingsScreen(
                             }
                             if (uiState.settings.themePalette == AppThemePalette.WINTER) {
                                 Spacer(modifier = Modifier.height(6.dp))
-                                Text("Snow intensity", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
+                                Text("Snow build-up", style = MaterialTheme.typography.labelLarge, color = colors.textPrimary)
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     WinterSnowIntensity.entries.forEach { level ->
                                         FilterChip(

@@ -90,7 +90,7 @@ fun StreakHeroCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .snowSurface(snowState, "streak_hero", 28.dp)
+            .snowSurface(snowState, "home/streak", 28.dp)
             .graphicsLayer {
                 scaleX = cardScale
                 scaleY = cardScale
@@ -104,17 +104,17 @@ fun StreakHeroCard(
             .padding(20.dp)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Row 1: Flame + 72sp odometer streak number + "day streak" + info icon
+            // Row 1: Flame (44dp + glow) + 72sp odometer streak number + "day streak" + info icon
             Row(
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 FlameIcon(
-                    size = 34.dp,
+                    size = 44.dp,
                     animateFlicker = !reduceMotion && streakCount > 0,
                     isCoolFlame = isCoolFlame,
+                    showGlow = streakCount > 0,
                     modifier = Modifier
-                        .padding(bottom = 10.dp)
                         .pointerInput(Unit) {
                             awaitPointerEventScope {
                                 while (true) {
@@ -283,7 +283,7 @@ private fun WeekCircle(state: WeekCircleState) {
                         .background(Brush.verticalGradient(listOf(FlameStart, FlameEnd))),
                     contentAlignment = Alignment.Center
                 ) {
-                    FlameIcon(size = 14.dp, animateFlicker = false, solidTint = Color.White)
+                    FlameIcon(size = 18.dp, animateFlicker = false, solidTint = Color.White)
                 }
             }
             WeekCircleState.TODAY_PENDING -> {
