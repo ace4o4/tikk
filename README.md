@@ -10,15 +10,19 @@
 [![Latest release](https://img.shields.io/github/v/release/ace4o4/tikk?style=for-the-badge&color=5B7CFF&label=latest)](https://github.com/ace4o4/tikk/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/ace4o4/tikk/total?style=for-the-badge&color=B8A6FF)](https://github.com/ace4o4/tikk/releases)
 ![Android](https://img.shields.io/badge/Android-8.0%2B-7CE3B1?style=for-the-badge&logo=android&logoColor=white)
-![Kotlin](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)
+![iOS](https://img.shields.io/badge/iOS-17%2B-111111?style=for-the-badge&logo=apple&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Android%3A%20Kotlin-Jetpack%20Compose-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)
 
-**A calm, beautiful to-do app for Android — live progress, streaks, plans and a cute mascot named Bloop.**
+**A calm, beautiful to-do app for Android and iOS — live progress, streaks, plans and a cute mascot named Bloop.**
 <br/>Free forever · No ads · No tracking · Works offline
 
 <br/>
 
 <a href="https://github.com/ace4o4/tikk/releases/latest/download/Tikk.apk">
   <img src="https://img.shields.io/badge/Download%20for%20Android-5B7CFF?style=for-the-badge&logo=android&logoColor=white" alt="Download Tikk for Android" height="44">
+</a>
+<a href="https://github.com/ace4o4/tikk/releases/latest/download/Tikk.ipa">
+  <img src="https://img.shields.io/badge/Get%20iOS%20IPA-111111?style=for-the-badge&logo=apple&logoColor=white" alt="Get Tikk iOS IPA" height="44">
 </a>
 
 </div>
@@ -120,10 +124,9 @@ Psst — Bloop has a few secrets. Try tapping it… a lot.
 
 ## ✦ Install
 
-1. **[Download the latest APK](https://github.com/ace4o4/tikk/releases/latest/download/Tikk.apk)** on your Android phone.
-2. Open it and allow **"Install unknown apps"** for your browser when asked.
-3. If Play Protect shows a warning, tap **More details → Install anyway**.
-4. Open Tikk, tell Bloop your name, and add your first task.
+1. **Android:** [Download the latest APK](https://github.com/ace4o4/tikk/releases/latest/download/Tikk.apk) on your Android phone. Open it and allow **"Install unknown apps"** for your browser when asked. If Play Protect shows a warning, tap **More details → Install anyway**.
+2. **iOS:** [Download the latest IPA](https://github.com/ace4o4/tikk/releases/latest/download/Tikk.ipa) for App Store Connect or TestFlight distribution. This signed IPA is not intended for direct sideloading.
+3. Open Tikk, say hello to Bloop, and add your first task.
 
 **Updating:** Tikk checks for updates by itself (Settings → About → Check for updates). Your data stays safe — and you can always make a backup first.
 
