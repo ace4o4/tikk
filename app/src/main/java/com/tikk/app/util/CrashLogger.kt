@@ -52,7 +52,7 @@ object CrashLogger {
                 }
                 val file = File(appContext.filesDir, FILE_NAME)
                 val entry = buildString {
-                    appendLine("=== ${Instant.now()} | ${Build.MANUFACTURER} ${Build.MODEL} | API ${Build.VERSION.SDK_INT} | Tier: $tierLabel | v$versionName ($versionCode) | Thread: ${thread.name} ===")
+                    appendLine("=== ${Instant.now()} | ${Build.BRAND} ${Build.MANUFACTURER} ${Build.MODEL} | API ${Build.VERSION.SDK_INT} | Tier: $tierLabel | v$versionName ($versionCode) | Thread: ${thread.name} ===")
                     appendLine(throwable.stackTraceToString())
                     appendLine()
                 }

@@ -101,7 +101,7 @@ android {
     }
 
     lint {
-        error += setOf("NewApi", "InlinedApi")
+        error += setOf("NewApi", "InlinedApi", "ObsoleteSdkInt")
         abortOnError = true
         checkReleaseBuilds = true
     }

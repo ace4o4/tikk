@@ -1,7 +1,7 @@
 # Changelog
 
 ## 1.2.0
-- Tikk now runs smoothly on older and low-end phones (Android 8.0+).
+- Tikk now runs on all phones from Android 8.0, with lighter effects on older devices.
 - Added DeviceCapabilities & EffectsProfile (HIGH / MEDIUM / LOW tiers) with automatic fallbacks for blur, AGSL shaders, snow flake count/tilt, confetti, and BlurMaskFilter shadows.
 - Added strict NewApi/InlinedApi lint enforcement, core library desugaring, OEM battery/autostart guidance card, and 2-crash Safe Mode in CrashLogger.
 
