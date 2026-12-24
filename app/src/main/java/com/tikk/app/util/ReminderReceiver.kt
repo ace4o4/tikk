@@ -64,6 +64,6 @@ class ReminderReceiver : BroadcastReceiver() {
             .addAction(0, "Snooze 1h", snoozeIntent)
             .build()
 
-        NotificationManagerCompat.from(context).notify(notifId, notification)
+        NotificationManagerHelper.safeNotify(context, notifId, notification)
     }
 }

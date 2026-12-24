@@ -171,7 +171,9 @@ class MainActivity : ComponentActivity() {
         handleIncomingIntent(intent)
         refreshCapability = RefreshRateController.detectCapability(this)
         val app = application as TikkApplication
-        DailyNotificationWorker.schedule(this)
+        if (!com.tikk.app.util.CrashLogger.isSafeMode) {
+            DailyNotificationWorker.schedule(this)
+        }
 
         setContent {
             val settings by app.container.userPreferences.settings.collectAsStateWithLifecycle(
@@ -234,9 +236,17 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val effectsProfile = remember(settings.effectsQuality, app.container.deviceCapabilities) {
+                com.tikk.app.util.EffectsProfile.resolve(
+                    capabilities = app.container.deviceCapabilities,
+                    userQuality = settings.effectsQuality,
+                    safeMode = com.tikk.app.util.CrashLogger.isSafeMode
+                )
+            }
             CompositionLocalProvider(
                 LocalRefreshRateBoost provides boostRefresh,
                 LocalAdaptiveQuality provides adaptiveTier,
+                com.tikk.app.util.LocalEffects provides effectsProfile,
                 LocalBloopStyle provides settings.bloopStyle,
                 LocalOnDizzyUnlock provides {
                     scope.launch {
@@ -252,7 +262,7 @@ class MainActivity : ComponentActivity() {
                 val density = androidx.compose.ui.platform.LocalDensity.current
                 val snowState = remember(density) { com.tikk.app.ui.components.SnowState(density.density) }
                 val isWinterSnow = themeSettings.selectedTheme == com.tikk.app.ui.theme.AppThemePalette.WINTER
-                val snowFlakes = themeSettings.snowIntensity.flakeCount
+                val snowFlakes = themeSettings.snowIntensity.flakeCount.coerceAtMost(effectsProfile.maxSnowFlakes)
                 androidx.compose.runtime.CompositionLocalProvider(
                     com.tikk.app.ui.components.LocalSnowState provides (if (isWinterSnow) snowState else null)
                 ) {
@@ -260,7 +270,7 @@ class MainActivity : ComponentActivity() {
                     state = snowState,
                     enabled = isWinterSnow,
                     snowOnCards = themeSettings.snowOnCards,
-                    tiltEffects = themeSettings.tiltEffects,
+                    tiltEffects = themeSettings.tiltEffects && effectsProfile.snowTiltEnabled,
                     reduceMotion = settings.reduceMotion,
                     flakeCount = snowFlakes,
                     secondsToFull = themeSettings.snowIntensity.secondsToFull,

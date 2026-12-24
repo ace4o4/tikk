@@ -61,6 +61,12 @@ object NotificationManagerHelper {
         }
     }
 
+    @android.annotation.SuppressLint("MissingPermission")
+    fun safeNotify(context: Context, id: Int, notification: android.app.Notification) {
+        if (!hasNotificationPermission(context)) return
+        runCatching { NotificationManagerCompat.from(context).notify(id, notification) }
+    }
+
     fun isQuietHours(now: LocalTime = LocalTime.now()): Boolean {
         return now.hour >= 23 || now.hour < 7
     }
@@ -157,7 +163,7 @@ object NotificationManagerHelper {
             timeoutMs = 3_600_000L,
             contentIntent = openIntent
         ).build()
-        NotificationManagerCompat.from(context).notify(8801, notif)
+        safeNotify(context, 8801, notif)
     }
 
     fun updateOngoingProgress(context: Context, done: Int, total: Int, pct: Int, enabled: Boolean) {
@@ -206,6 +212,6 @@ object NotificationManagerHelper {
             .setContentIntent(openIntent)
             .addAction(addAction)
 
-        nm.notify(ONGOING_ID, builder.build())
+        safeNotify(context, ONGOING_ID, builder.build())
     }
 }

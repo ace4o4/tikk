@@ -51,8 +51,8 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 -d > "${{ runner.temp }}/release.jks"
           echo "KEYSTORE_FILE=${{ runner.temp }}/release.jks" >> "$GITHUB_ENV"
 
-      - name: Run unit tests
-        run: ./gradlew testDebugUnitTest --no-daemon
+      - name: Run unit tests and strict API lint
+        run: ./gradlew lintRelease testReleaseUnitTest testDebugUnitTest --no-daemon
 
       - name: Build signed release APK
         env:

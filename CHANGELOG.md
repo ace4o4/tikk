@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0
+- Tikk now runs smoothly on older and low-end phones (Android 8.0+).
+- Added DeviceCapabilities & EffectsProfile (HIGH / MEDIUM / LOW tiers) with automatic fallbacks for blur, AGSL shaders, snow flake count/tilt, confetti, and BlurMaskFilter shadows.
+- Added strict NewApi/InlinedApi lint enforcement, core library desugaring, OEM battery/autostart guidance card, and 2-crash Safe Mode in CrashLogger.
+
 ## 1.1.6
 - Fixed: completed tasks disappearing / moving to another day.
 - Every task (open or done) now stays strictly on its scheduled date; completedAt is used only for stats and streak timing.
