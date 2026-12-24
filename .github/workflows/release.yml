@@ -112,11 +112,33 @@ jobs:
   ios:
     runs-on: macos-15
     needs: prepare
+    outputs:
+      built: ${{ steps.check.outputs.built }}
     steps:
+      - name: Check iOS signing secrets
+        id: check
+        env:
+          IOS_CERTIFICATE_BASE64: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
+          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          IOS_APP_PROFILE_BASE64: ${{ secrets.IOS_APP_PROFILE_BASE64 }}
+          IOS_WIDGET_PROFILE_BASE64: ${{ secrets.IOS_WIDGET_PROFILE_BASE64 }}
+          IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+        run: |
+          if [ -z "$IOS_CERTIFICATE_BASE64" ] || [ -z "$IOS_CERTIFICATE_PASSWORD" ] || \
+             [ -z "$IOS_APP_PROFILE_BASE64" ] || [ -z "$IOS_WIDGET_PROFILE_BASE64" ] || \
+             [ -z "$IOS_TEAM_ID" ]; then
+            echo "::notice::iOS signing secrets not set — skipping iOS build; Android release will still publish."
+            echo "built=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "built=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Checkout repository
+        if: steps.check.outputs.built == 'true'
         uses: actions/checkout@v4
 
       - name: Import Apple signing certificate and profiles
+        if: steps.check.outputs.built == 'true'
         env:
           IOS_CERTIFICATE_BASE64: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
           IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
@@ -125,12 +147,6 @@ jobs:
           IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
         run: |
           set -euo pipefail
-          if [ -z "$IOS_CERTIFICATE_BASE64" ] || [ -z "$IOS_CERTIFICATE_PASSWORD" ] || \
-             [ -z "$IOS_APP_PROFILE_BASE64" ] || [ -z "$IOS_WIDGET_PROFILE_BASE64" ] || \
-             [ -z "$IOS_TEAM_ID" ]; then
-            echo "::error::One or more required iOS signing secrets are not set"
-            exit 1
-          fi
 
           KEYCHAIN_PATH="$RUNNER_TEMP/tikk-build.keychain-db"
           KEYCHAIN_PASSWORD=$(openssl rand -hex 24)
@@ -167,6 +183,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Archive and export signed IPA
+        if: steps.check.outputs.built == 'true'
         env:
           IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
         run: |
@@ -225,6 +242,7 @@ jobs:
           cp "$SRC_IPA" "release-assets/Tikk.ipa"
 
       - name: Upload iOS release assets
+        if: steps.check.outputs.built == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: ios-release-assets
@@ -235,13 +253,14 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     needs: [prepare, android, ios]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.android.result == 'success' }}
     permissions:
       contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download Android and iOS release assets
+      - name: Download release assets
         uses: actions/download-artifact@v4
         with:
           pattern: '*-release-assets'
@@ -266,8 +285,10 @@ jobs:
             fi
             echo ""
             echo "Android APK SHA-256: $ANDROID_SHA256"
-            echo ""
-            echo "iOS IPA: App Store Connect distribution. Upload to App Store Connect or TestFlight; the IPA is not intended for direct sideloading."
+            if [ -f "release-assets/Tikk.ipa" ]; then
+              echo ""
+              echo "iOS IPA: App Store Connect distribution. Upload to App Store Connect or TestFlight; the IPA is not intended for direct sideloading."
+            fi
           } > release_notes.md
 
       - name: Create GitHub Release
@@ -276,10 +297,6 @@ jobs:
           tag_name: ${{ github.ref_name }}
           name: Tikk ${{ needs.prepare.outputs.version }}
           body_path: release_notes.md
-          files: |
-            release-assets/Tikk-${{ needs.prepare.outputs.version }}.apk
-            release-assets/Tikk.apk
-            release-assets/Tikk-${{ needs.prepare.outputs.version }}.ipa
-            release-assets/Tikk.ipa
+          files: release-assets/*
           draft: false
           prerelease: false
