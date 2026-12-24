@@ -339,9 +339,14 @@ fun HarishSignatureOverlay(
                     }
 
                     Text(
-                        text = "Made with care by Harish",
+                        text = "Made with care by Cyber Soulz",
                         style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp),
                         color = colors.textSecondary.copy(alpha = captionAlpha.value)
+                    )
+                    Text(
+                        text = "ace4o4 (Harish) · rao sam (Satyam Yadav)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.textSecondary.copy(alpha = captionAlpha.value * 0.85f)
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(

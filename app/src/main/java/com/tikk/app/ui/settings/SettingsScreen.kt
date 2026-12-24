@@ -802,6 +802,12 @@ fun SettingsScreen(
                                 }
                             }
                         )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Cyber Soulz · Developers: ace4o4 (Harish) & rao sam (Satyam Yadav)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.textSecondary
+                        )
                         uiState.updateDebugInfo?.let { dbg ->
                             val clipboard = LocalClipboardManager.current
                             TextButton(onClick = {

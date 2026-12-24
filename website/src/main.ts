@@ -235,9 +235,15 @@ if (bentoSleepEl) mountBloopCanvas(bentoSleepEl, { initialMood: 'Sleepy', access
 const weekBloopEl = document.getElementById('week-bloop') as HTMLCanvasElement | null;
 if (weekBloopEl) mountBloopCanvas(weekBloopEl, { initialMood: 'Focused' });
 const installBloopEl = document.getElementById('install-bloop') as HTMLCanvasElement | null;
-if (installBloopEl) mountBloopCanvas(installBloopEl, { initialMood: 'Cheering' });
+const installBloop = installBloopEl ? mountBloopCanvas(installBloopEl, { initialMood: 'Cheering' }) : null;
 const faqBloopEl = document.getElementById('faq-bloop') as HTMLCanvasElement | null;
-if (faqBloopEl) mountBloopCanvas(faqBloopEl, { initialMood: 'Focused' });
+const faqBloop = faqBloopEl ? mountBloopCanvas(faqBloopEl, { initialMood: 'Focused' }) : null;
+const changelogBloopEl = document.getElementById('changelog-bloop') as HTMLCanvasElement | null;
+const changelogBloop = changelogBloopEl ? mountBloopCanvas(changelogBloopEl, { initialMood: 'Cheering' }) : null;
+storyBloopEl?.addEventListener('click', () => storyBloop?.pop());
+installBloopEl?.addEventListener('click', () => installBloop?.pop());
+faqBloopEl?.addEventListener('click', () => faqBloop?.pop());
+changelogBloopEl?.addEventListener('click', () => changelogBloop?.pop());
 
 document.querySelectorAll<HTMLButtonElement>('[data-mood]').forEach((btn) => {
   btn.addEventListener('click', () => {
@@ -479,7 +485,7 @@ document.querySelectorAll<HTMLButtonElement>('.faq-btn').forEach((btn) => {
   });
 });
 
-// Footer Bloop writing Harish's signature on scroll-in
+// Footer Bloop writing Cyber Soulz signature on scroll-in
 const footerWordmarkEl = document.getElementById('footer-wordmark');
 if (footerWordmarkEl) mountFooterWordmark(footerWordmarkEl);
 

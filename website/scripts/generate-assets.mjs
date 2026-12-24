@@ -143,7 +143,7 @@ const homeBase = (withIsland) => `<svg xmlns="http://www.w3.org/2000/svg" width=
   <rect width="360" height="780" fill="#F6F8FF"/>
   <circle cx="300" cy="90" r="140" fill="#CFE0FF" opacity="0.55"/>
   <circle cx="60" cy="480" r="150" fill="#E3DBFF" opacity="0.45"/>
-  <text x="24" y="64" font-family="sans-serif" font-size="14" fill="#686870">Good morning, <tspan fill="#111113" font-weight="600">Harish</tspan></text>
+  <text x="24" y="64" font-family="sans-serif" font-size="14" fill="#686870">Good morning, <tspan fill="#111113" font-weight="600">Cyber Soulz</tspan></text>
   <rect x="24" y="80" width="128" height="26" rx="13" fill="#111113"/>
   <text x="88" y="97" text-anchor="middle" font-family="sans-serif" font-size="10" font-weight="700" fill="#FFFFFF">WEEK 52 · DEC 2026</text>
   <circle cx="318" cy="93" r="16" fill="#FFFFFF" stroke="#E5E5EA"/>
