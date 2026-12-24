@@ -692,9 +692,9 @@ fun HomeScreen(
                             }
                         },
                         label = "weekSlide"
-                    ) { _ ->
+                    ) { targetWeek ->
                         BoldDaysList(
-                            days = uiState.rollingDays,
+                            days = if (targetWeek == uiState.weekStart) uiState.rollingDays else uiState.rollingDays,
                         expandedDate = uiState.expandedDate,
                         listColorMap = uiState.listColorMap,
                         hapticsEnabled = uiState.hapticsEnabled,

@@ -63,7 +63,7 @@ class DailyNotificationWorker(
                 "Morning plan", "${openToday.size} tasks today. Let's go.",
                 doneToday, todayTasks.size, silent = true, timeoutMs = timeout3h, contentIntent = openIntent
             ).build()
-            nm.notify(2001, notif)
+            NotificationManagerHelper.safeNotify(context, 2001, notif)
             NotificationManagerHelper.markNonReminderSent(context, "morning")
         }
 
@@ -89,7 +89,7 @@ class DailyNotificationWorker(
                 "Missed tasks", "${missed.size} tasks from earlier. Move to today?",
                 doneToday, todayTasks.size, silent = true, timeoutMs = timeout3h, contentIntent = openIntent
             ).addAction(0, "Move all", moveIntent).build()
-            nm.notify(2002, notif)
+            NotificationManagerHelper.safeNotify(context, 2002, notif)
             NotificationManagerHelper.markNonReminderSent(context, "missed")
         }
 
@@ -114,7 +114,7 @@ class DailyNotificationWorker(
                 "Evening check-in", "${openToday.size} tasks left today — Bloop believes in you",
                 doneToday, todayTasks.size, silent = true, timeoutMs = timeout3h, contentIntent = openIntent
             ).addAction(0, "Move to tomorrow", moveTomIntent).build()
-            nm.notify(NotificationManagerHelper.NUDGE_ID, notif)
+            NotificationManagerHelper.safeNotify(context, NotificationManagerHelper.NUDGE_ID, notif)
             NotificationManagerHelper.markNonReminderSent(context, "evening")
         }
 
@@ -131,7 +131,7 @@ class DailyNotificationWorker(
                 "Streak at risk", "Keep your streak alive — just one task!",
                 doneToday, todayTasks.size, silent = true, timeoutMs = timeout3h, contentIntent = openIntent
             ).build()
-            nm.notify(NotificationManagerHelper.STREAK_ID, notif)
+            NotificationManagerHelper.safeNotify(context, NotificationManagerHelper.STREAK_ID, notif)
             NotificationManagerHelper.markNonReminderSent(context, "streak")
         }
 
@@ -174,7 +174,7 @@ class DailyNotificationWorker(
                 .addAction(0, "Mark all done", markAllIntent)
                 .addAction(0, "Move to tomorrow", moveTomIntent)
                 .build()
-            nm.notify(2006, notif)
+            NotificationManagerHelper.safeNotify(context, 2006, notif)
             NotificationManagerHelper.markNonReminderSent(context, "eod")
         }
 
@@ -203,7 +203,7 @@ class DailyNotificationWorker(
                     "Plan deadline", "${dueSoon.plan.title} $whenText",
                     doneToday, todayTasks.size, silent = true, timeoutMs = timeout3h, contentIntent = openIntent
                 ).build()
-                nm.notify(2005, notif)
+                NotificationManagerHelper.safeNotify(context, 2005, notif)
                 NotificationManagerHelper.markNonReminderSent(context, "plan")
             }
         }

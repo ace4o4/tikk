@@ -34,6 +34,9 @@ class AppContainer(application: Application, appScope: CoroutineScope) {
     val soundPlayer: BloopSoundPlayer by lazy { BloopSoundPlayer(application) }
     val islandController: IslandController by lazy { IslandController() }
     val adaptiveQualityMonitor: AdaptiveQualityMonitor by lazy { AdaptiveQualityMonitor(application) }
+    val deviceCapabilities: com.tikk.app.util.DeviceCapabilities by lazy {
+        com.tikk.app.util.DeviceCapabilities.detect(application)
+    }
     var clock: java.time.Clock = java.time.Clock.systemDefaultZone()
     val todayProvider: com.tikk.app.domain.TodayProvider by lazy {
         com.tikk.app.domain.TodayProvider(clockProvider = { clock })
@@ -59,7 +62,11 @@ class TikkApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        CrashLogger.install(this)
+        CrashLogger.install(
+            context = this,
+            versionCode = BuildConfig.VERSION_CODE,
+            versionName = BuildConfig.VERSION_NAME
+        )
 
         val isDebug = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         if (isDebug) {

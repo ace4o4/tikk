@@ -556,6 +556,28 @@ fun SettingsScreen(
                 SectionLabel("Notifications")
                 val n = uiState.settings.notifications
                 Surface(shape = RoundedCornerShape(20.dp), color = colors.surfaceFlat) {
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Reminders not arriving?", style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                        Text(
+                            text = "On Xiaomi/MIUI, Oppo, Realme, or Vivo, allow Autostart and set Battery to Unrestricted so reminders fire on time.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary
+                        )
+                        TextButton(onClick = {
+                            val intent = android.content.Intent(
+                                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                android.net.Uri.parse("package:${context.packageName}")
+                            )
+                            if (intent.resolveActivity(context.packageManager) != null) {
+                                context.startActivity(intent)
+                            }
+                        }) {
+                            Text("Open App Battery Settings", color = colors.accent)
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Surface(shape = RoundedCornerShape(20.dp), color = colors.surfaceFlat) {
                     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                         AccentSwitchRow("Today's progress in notifications", "Silent ongoing progress bar", n.ongoingProgressEnabled) {
                             if (it) ensureNotifPermission(); onOngoingProgressChange(it)

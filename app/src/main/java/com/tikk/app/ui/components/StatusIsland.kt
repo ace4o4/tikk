@@ -156,6 +156,8 @@ fun StatusIslandHost(
                 isAntiAlias = true
             }
         }
+        val useBlurShadow = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P &&
+            com.tikk.app.util.LocalEffects.current.useBlurMaskFilter
 
         // Shape layer: drawn ONLY in the draw phase (no recomposition per frame)
         Canvas(
@@ -189,10 +191,14 @@ fun StatusIslandHost(
             val r = min(h / 2f, 24.dp.toPx())
             val corner = CornerRadius(r, r)
 
-            // soft coloured shadow
+            // soft coloured shadow (BlurMaskFilter guarded for API 28+ hardware accel)
             drawIntoCanvas { canvas ->
                 shadowPaint.color = shadowColor.toArgb()
-                shadowPaint.maskFilter = BlurMaskFilter(14.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+                shadowPaint.maskFilter = if (useBlurShadow) {
+                    BlurMaskFilter(14.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+                } else {
+                    null
+                }
                 canvas.nativeCanvas.drawRoundRect(
                     topLeft.x,
                     topLeft.y + 8.dp.toPx(),

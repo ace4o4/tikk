@@ -240,9 +240,15 @@ object AppUpdateManager {
                 outFile.delete()
                 error("Checksum mismatch — download rejected for safety.")
             }
+            val archiveFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PackageManager.GET_SIGNING_CERTIFICATES
+            } else {
+                @Suppress("DEPRECATION")
+                PackageManager.GET_SIGNATURES
+            }
             val archived = context.packageManager.getPackageArchiveInfo(
                 outFile.absolutePath,
-                PackageManager.GET_SIGNING_CERTIFICATES
+                archiveFlags
             )
             if (archived != null) {
                 val installedVersion = getCurrentVersionName(context)
@@ -283,7 +289,7 @@ object AppUpdateManager {
     }
 
     fun launchInstaller(context: Context, apkFile: File): Boolean {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+        if (!context.packageManager.canRequestPackageInstalls()) {
             val permIntent = Intent(
                 Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                 Uri.parse("package:${context.packageName}")

@@ -170,9 +170,10 @@ fun Bloop(
         }
     }
 
+    val effects = com.tikk.app.util.LocalEffects.current
     // Pre-allocated shader & path buffers (zero allocations in draw loop)
-    val runtimeShader = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    val runtimeShader = remember(effects.agslShaderEnabled) {
+        if (effects.agslShaderEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             BloopShader.createRuntimeShader()
         } else {
             null

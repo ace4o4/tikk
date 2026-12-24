@@ -55,7 +55,8 @@ fun Modifier.liquidGlass(
         )
         .clip(shape)
 
-    val blurred = if (hazeState != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    val effects = com.tikk.app.util.LocalEffects.current
+    val blurred = if (hazeState != null && effects.realBlurEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         base.hazeChild(
             state = hazeState,
             style = HazeStyle(
