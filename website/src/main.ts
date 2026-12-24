@@ -164,14 +164,18 @@ function isAtLeastVersion(a: string, b: string): boolean {
   const shaEl = document.getElementById('dl-sha');
   const badgeEl = document.getElementById('hero-badge-text');
 
+  // Always serve the APK directly from the website; GitHub Releases handles in-app updates.
+  dlBtns.forEach((a) => {
+    a.href = FALLBACK_APK_URL;
+    a.setAttribute('download', 'Tikk.apk');
+  });
+
   if (latest && isAtLeastVersion(latest.version, MIN_DISPLAY_VERSION)) {
-    dlBtns.forEach((a) => { a.href = latest.apkUrl; });
-    if (metaEl) metaEl.textContent = `Free · ${latest.sizeLabel} · Android 8.0+ · ${latest.tagName}`;
+    if (metaEl) metaEl.textContent = `Free · ${latest.sizeLabel} · Android 8.0+ · ${latest.tagName} (direct APK)`;
     if (shaEl) shaEl.textContent = latest.sha256 || 'Published in GitHub release notes.';
     if (badgeEl) badgeEl.textContent = `New · ${latest.tagName} — What's new →`;
   } else {
-    dlBtns.forEach((a) => { a.href = FALLBACK_APK_URL; });
-    if (metaEl) metaEl.textContent = 'Free · 8 MB · Android 8.0+ · v1.2.1';
+    if (metaEl) metaEl.textContent = 'Free · 2.6 MB · Android 8.0+ · v1.1.6 (direct APK)';
     if (badgeEl) badgeEl.textContent = "New · v1.2.1 — What's new →";
   }
 
