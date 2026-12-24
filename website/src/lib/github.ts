@@ -14,8 +14,8 @@ export interface ReleaseStats {
   releaseCount: number;
 }
 
-export const FALLBACK_APK_URL = 'https://github.com/ace4o4/tikk/releases/download/v1.1.6/Tikk-1.1.6.apk';
-const CACHE_KEY = 'tikk_latest_release_v4';
+export const FALLBACK_APK_URL = 'https://github.com/ace4o4/tikk/releases/download/v1.2.1/Tikk-1.2.1.apk';
+const CACHE_KEY = 'tikk_latest_release_v5';
 const CACHE_TTL_MS = 10 * 60 * 1000;
 
 export function extractSha256(body: string): string | null {
@@ -34,7 +34,7 @@ function mapRelease(json: Record<string, unknown>): ReleaseInfo {
     (sum: number, a: { download_count?: number }) => sum + (Number(a.download_count) || 0),
     0
   );
-  const tag = String(json.tag_name || 'v1.1.6');
+  const tag = String(json.tag_name || 'v1.2.1');
   const sizeMb = primary?.size ? `${(Number(primary.size) / (1024 * 1024)).toFixed(1)} MB` : '8 MB';
   return {
     tagName: tag,

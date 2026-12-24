@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Changelog — Tikk</title>
   <link rel="icon" type="image/svg+xml" href="../favicon.svg" />
-  <script type="module" crossorigin src="/tikk/assets/changelog-DDulpO5u.js"></script>
+  <script type="module" crossorigin src="/tikk/assets/changelog-DPZZY9Dl.js"></script>
   <link rel="modulepreload" crossorigin href="/tikk/assets/tikk-C709SUeV.js">
-  <link rel="modulepreload" crossorigin href="/tikk/assets/github-DIFAaB2q.js">
+  <link rel="modulepreload" crossorigin href="/tikk/assets/github-DevmxWve.js">
   <link rel="stylesheet" crossorigin href="/tikk/assets/tikk-CstfozbS.css">
 </head>
 <body>
@@ -18,8 +18,33 @@
     <div id="all-releases" style="display:grid;gap:16px;margin-top:24px;">
       <article class="glass" style="padding:24px;">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+          <strong style="font-size:20px;">v1.2.1</strong>
+          <span class="muted">2026-12-24 · Latest</span>
+        </div>
+        <ul style="margin:0;padding-left:18px;color:var(--secondary);line-height:1.7;">
+          <li>Fixed: crash when sharing Tikk Wrapped.</li>
+          <li>Added <code>shared/</code> cache path in <code>file_paths.xml</code> so <code>FileProvider</code> resolves the generated PNG URI properly.</li>
+          <li>Hardened Wrapped sharing with safe Canvas rendering (with Bloop), bitmap recycling, busy state, <code>ClipData</code> URI grant, error pill, "Save to gallery", clamped slide index, long-press pause, and swipe-down close.</li>
+          <li>Improved Winter snow caps to hug each card's real rounded top corners with slope-based thickness, lumpy surface, contact line, and optional melting-lip overhangs.</li>
+        </ul>
+        <div style="margin-top:14px;"><a class="btn btn-accent btn-sm" href="https://github.com/ace4o4/tikk/releases/download/v1.2.1/Tikk-1.2.1.apk">Download APK</a></div>
+      </article>
+      <article class="glass" style="padding:24px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+          <strong style="font-size:20px;">v1.2.0</strong>
+          <span class="muted">2026-12-24</span>
+        </div>
+        <ul style="margin:0;padding-left:18px;color:var(--secondary);line-height:1.7;">
+          <li>Tikk now runs on all phones from Android 8.0, with lighter effects on older devices.</li>
+          <li>Added DeviceCapabilities &amp; EffectsProfile (HIGH / MEDIUM / LOW tiers) with automatic fallbacks for blur, AGSL shaders, snow flake count/tilt, confetti, and BlurMaskFilter shadows.</li>
+          <li>Added strict NewApi/InlinedApi lint enforcement, core library desugaring, OEM battery/autostart guidance card, and 2-crash Safe Mode in CrashLogger.</li>
+        </ul>
+        <div style="margin-top:14px;"><a class="btn btn-accent btn-sm" href="https://github.com/ace4o4/tikk/releases/download/v1.2.0/Tikk-1.2.0.apk">Download APK</a></div>
+      </article>
+      <article class="glass" style="padding:24px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
           <strong style="font-size:20px;">v1.1.6</strong>
-          <span class="muted">2026-12-23 · Latest</span>
+          <span class="muted">2026-12-23</span>
         </div>
         <ul style="margin:0;padding-left:18px;color:var(--secondary);line-height:1.7;">
           <li>Fixed: completed tasks disappearing / moving to another day.</li>

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.1
+- Fixed: crash when sharing Tikk Wrapped.
+- Added `cache-path` `shared/` entry to `file_paths.xml` so `FileProvider` resolves the generated PNG URI properly.
+- Hardened Wrapped sharing with safe Canvas rendering (with Bloop), bitmap recycling, busy state, `ClipData` URI grant, `try/catch` error pill, "Save to gallery", clamped slide index, long-press pause, and swipe-down close.
+- Improved Winter snow caps to hug each card's real rounded top corners with slope-based thickness, lumpy surface, contact line, and optional melting-lip overhangs.
+
 ## 1.2.0
 - Tikk now runs on all phones from Android 8.0, with lighter effects on older devices.
 - Added DeviceCapabilities & EffectsProfile (HIGH / MEDIUM / LOW tiers) with automatic fallbacks for blur, AGSL shaders, snow flake count/tilt, confetti, and BlurMaskFilter shadows.

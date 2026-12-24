@@ -1,21 +1,20 @@
 package com.tikk.app.ui.wrapped
 
-import android.content.Context
-import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.LinearGradient
-import android.graphics.Paint
-import android.graphics.Shader
-import android.graphics.Typeface
+import android.util.Log
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,20 +29,22 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,14 +53,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.FileProvider
 import com.tikk.app.domain.WrappedSummary
 import com.tikk.app.ui.components.FlameIcon
 import com.tikk.app.ui.components.liquidGlass
@@ -69,12 +74,11 @@ import com.tikk.app.ui.mascot.BloopReaction
 import com.tikk.app.ui.mascot.rememberBloopController
 import com.tikk.app.ui.theme.LocalTikkColors
 import dev.chrisbanes.haze.HazeState
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.File
-import java.io.FileOutputStream
 import java.util.Locale
+
+private const val TAG = "WrappedScreen"
 
 @Composable
 fun WrappedScreen(
@@ -132,16 +136,31 @@ fun WrappedScreen(
 
     var slideIndex by remember { mutableIntStateOf(0) }
     var hideTaskNames by remember { mutableStateOf(false) }
-    val totalSlides = 10
+    var isPaused by remember { mutableStateOf(false) }
+    var isGenerating by remember { mutableStateOf(false) }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+
+    val totalSlides = WRAPPED_TOTAL_SLIDES
+    val safeIndex = clampWrappedSlideIndex(slideIndex, totalSlides)
     val odometerAnim = remember { Animatable(0f) }
 
-    LaunchedEffect(slideIndex) {
-        bloopController.setMood(if (slideIndex == 0 || slideIndex == 9) BloopMood.Celebrating else BloopMood.Cheering)
-        bloopController.react(BloopReaction.HappyPop)
-        if (!reduceMotion) {
+    LaunchedEffect(statusMessage) {
+        if (statusMessage != null) {
+            delay(2800L)
+            statusMessage = null
+        }
+    }
+
+    LaunchedEffect(safeIndex, isPaused) {
+        bloopController.setMood(if (safeIndex == 0 || safeIndex == totalSlides - 1) BloopMood.Celebrating else BloopMood.Cheering)
+        if (!isPaused) {
+            bloopController.react(BloopReaction.HappyPop)
+        }
+        if (!reduceMotion && !isPaused) {
             odometerAnim.snapTo(0f)
             odometerAnim.animateTo(1f, tween(700))
-        } else {
+        } else if (reduceMotion) {
             odometerAnim.snapTo(1f)
         }
     }
@@ -158,6 +177,23 @@ fun WrappedScreen(
                     )
                 )
             )
+            .pointerInput(Unit) {
+                detectVerticalDragGestures(
+                    onDragStart = { dragOffsetY = 0f },
+                    onDragEnd = {
+                        if (dragOffsetY > 140f) {
+                            onClose()
+                        }
+                        dragOffsetY = 0f
+                    },
+                    onDragCancel = { dragOffsetY = 0f },
+                    onVerticalDrag = { _, dragAmount ->
+                        if (dragAmount > 0f || dragOffsetY > 0f) {
+                            dragOffsetY = (dragOffsetY + dragAmount).coerceAtLeast(0f)
+                        }
+                    }
+                )
+            }
             .statusBarsPadding()
             .padding(20.dp)
     ) {
@@ -175,7 +211,7 @@ fun WrappedScreen(
                             .height(4.dp)
                             .clip(CircleShape)
                             .background(
-                                if (i <= slideIndex) colors.accent else colors.divider
+                                if (i <= safeIndex) colors.accent else colors.divider
                             )
                     )
                 }
@@ -186,15 +222,27 @@ fun WrappedScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Main story card with left/right tap zones
+            // Main story card with left/right tap zones underneath interactive controls
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
                     .liquidGlass(hazeState = hazeState, cornerRadius = 28.dp, stronger = true)
             ) {
-                // Tap left/right halves to navigate slides
-                Row(modifier = Modifier.fillMaxSize()) {
+                // Layer 1: navigation tap & long-press pause zones (lowest layer)
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(totalSlides) {
+                            detectTapGestures(
+                                onLongPress = { isPaused = true },
+                                onPress = {
+                                    tryAwaitRelease()
+                                    isPaused = false
+                                }
+                            )
+                        }
+                ) {
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -202,7 +250,9 @@ fun WrappedScreen(
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null
-                            ) { if (slideIndex > 0) slideIndex-- }
+                            ) {
+                                slideIndex = clampWrappedSlideIndex(slideIndex - 1, totalSlides)
+                            }
                     )
                     Box(
                         modifier = Modifier
@@ -211,18 +261,24 @@ fun WrappedScreen(
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null
-                            ) { if (slideIndex < totalSlides - 1) slideIndex++ }
+                            ) {
+                                if (safeIndex < totalSlides - 1) {
+                                    slideIndex = clampWrappedSlideIndex(slideIndex + 1, totalSlides)
+                                }
+                            }
                     )
                 }
 
+                // Layer 2: slide content (interactive controls sit above tap zones)
                 AnimatedContent(
-                    targetState = slideIndex,
+                    targetState = safeIndex,
                     transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(180)) },
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(28.dp),
                     label = "wrappedSlide"
                 ) { idx ->
+                    val clampedIdx = clampWrappedSlideIndex(idx, totalSlides)
                     Column(
                         modifier = Modifier.fillMaxSize(),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -235,7 +291,7 @@ fun WrappedScreen(
                             reduceMotionOverride = reduceMotion
                         )
                         Spacer(modifier = Modifier.height(22.dp))
-                        when (idx) {
+                        when (clampedIdx) {
                             0 -> {
                                 Text(
                                     text = "${summary.year},\nONE TICK AT A TIME",
@@ -265,7 +321,7 @@ fun WrappedScreen(
                                 )
                             }
                             2 -> {
-                                FlameIcon(size = 56.dp, animateFlicker = !reduceMotion)
+                                FlameIcon(size = 56.dp, animateFlicker = !reduceMotion && !isPaused)
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Text(
                                     text = "${summary.longestStreak} days",
@@ -276,7 +332,7 @@ fun WrappedScreen(
                             }
                             3 -> {
                                 Text(
-                                    text = summary.bestMonthName.uppercase(),
+                                    text = summary.bestMonthName.uppercase(Locale.getDefault()),
                                     style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.ExtraBold),
                                     color = colors.accent
                                 )
@@ -331,7 +387,7 @@ fun WrappedScreen(
                                 Text("Your Tikk personality", color = colors.textSecondary)
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(
-                                    text = summary.personalityTitle.uppercase(),
+                                    text = summary.personalityTitle.uppercase(Locale.getDefault()),
                                     style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.ExtraBold),
                                     color = colors.accent,
                                     textAlign = TextAlign.Center
@@ -339,7 +395,7 @@ fun WrappedScreen(
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Text(summary.personalitySubtitle, color = colors.textPrimary, textAlign = TextAlign.Center)
                             }
-                            9 -> {
+                            else -> {
                                 Text(
                                     text = "${summary.year} WRAPPED",
                                     style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
@@ -351,27 +407,109 @@ fun WrappedScreen(
                                     color = colors.textSecondary,
                                     textAlign = TextAlign.Center
                                 )
-                                Spacer(modifier = Modifier.height(16.dp))
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                Spacer(modifier = Modifier.height(18.dp))
+                                // Explicit consuming container so taps never leak to nav zones
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                            onClick = {}
+                                        )
                                 ) {
-                                    Text("Hide task names", color = colors.textPrimary)
-                                    Switch(checked = hideTaskNames, onCheckedChange = { hideTaskNames = it })
-                                }
-                                Spacer(modifier = Modifier.height(14.dp))
-                                Button(
-                                    onClick = {
-                                        scope.launch {
-                                            shareWrappedCard(context, summary, hideTaskNames)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Text("Hide task names", color = colors.textPrimary)
+                                        Switch(
+                                            checked = hideTaskNames,
+                                            onCheckedChange = { hideTaskNames = it }
+                                        )
+                                    }
+                                    Button(
+                                        onClick = {
+                                            if (isGenerating) return@Button
+                                            isGenerating = true
+                                            scope.launch {
+                                                try {
+                                                    val file = writeWrappedCardPng(context, summary, hideTaskNames)
+                                                    val chooser = buildWrappedShareIntent(context, file)
+                                                    context.startActivity(chooser)
+                                                } catch (t: Throwable) {
+                                                    Log.e(TAG, "Failed to share Wrapped card", t)
+                                                    statusMessage = "Couldn't create the image — try again"
+                                                } finally {
+                                                    isGenerating = false
+                                                }
+                                            }
+                                        },
+                                        enabled = !isGenerating,
+                                        shape = CircleShape,
+                                        colors = ButtonDefaults.buttonColors(containerColor = colors.accent),
+                                        modifier = Modifier.fillMaxWidth(0.85f)
+                                    ) {
+                                        if (isGenerating) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(18.dp),
+                                                strokeWidth = 2.dp,
+                                                color = Color.White
+                                            )
+                                            Spacer(modifier = Modifier.size(8.dp))
+                                            Text("Preparing…", color = Color.White)
+                                        } else {
+                                            Icon(Icons.Rounded.Share, contentDescription = null, tint = Color.White)
+                                            Spacer(modifier = Modifier.size(8.dp))
+                                            Text("Share 1080×1920 Card", color = Color.White)
                                         }
-                                    },
-                                    shape = CircleShape,
-                                    colors = ButtonDefaults.buttonColors(containerColor = colors.accent)
-                                ) {
-                                    Icon(Icons.Rounded.Share, contentDescription = null, tint = Color.White)
-                                    Spacer(modifier = Modifier.size(8.dp))
-                                    Text("Share 1080×1920 Card", color = Color.White)
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            if (isGenerating) return@OutlinedButton
+                                            isGenerating = true
+                                            scope.launch {
+                                                try {
+                                                    val saved = saveWrappedCardToGallery(context, summary, hideTaskNames)
+                                                    statusMessage = if (saved) {
+                                                        "Saved to Pictures/Tikk"
+                                                    } else {
+                                                        "Couldn't create the image — try again"
+                                                    }
+                                                } catch (t: Throwable) {
+                                                    Log.e(TAG, "Failed to save Wrapped card", t)
+                                                    statusMessage = "Couldn't create the image — try again"
+                                                } finally {
+                                                    isGenerating = false
+                                                }
+                                            }
+                                        },
+                                        enabled = !isGenerating,
+                                        shape = CircleShape,
+                                        modifier = Modifier.fillMaxWidth(0.85f)
+                                    ) {
+                                        Canvas(modifier = Modifier.size(18.dp)) {
+                                            val stroke = Stroke(
+                                                width = 1.9.dp.toPx(),
+                                                cap = StrokeCap.Round,
+                                                join = StrokeJoin.Round
+                                            )
+                                            val cx = size.width / 2f
+                                            val c = colors.textPrimary
+                                            drawLine(c, Offset(cx, size.height * 0.14f), Offset(cx, size.height * 0.66f), strokeWidth = stroke.width, cap = StrokeCap.Round)
+                                            val arrow = androidx.compose.ui.graphics.Path().apply {
+                                                moveTo(size.width * 0.28f, size.height * 0.46f)
+                                                lineTo(cx, size.height * 0.68f)
+                                                lineTo(size.width * 0.72f, size.height * 0.46f)
+                                            }
+                                            drawPath(arrow, color = c, style = stroke)
+                                            drawLine(c, Offset(size.width * 0.18f, size.height * 0.86f), Offset(size.width * 0.82f, size.height * 0.86f), strokeWidth = stroke.width, cap = StrokeCap.Round)
+                                        }
+                                        Spacer(modifier = Modifier.size(8.dp))
+                                        Text("Save to gallery", color = colors.textPrimary)
+                                    }
                                 }
                             }
                         }
@@ -379,59 +517,27 @@ fun WrappedScreen(
                 }
             }
         }
+
+        // Calm status / error pill
+        AnimatedVisibility(
+            visible = statusMessage != null,
+            enter = fadeIn(tween(180)) + slideInVertically { it / 2 },
+            exit = fadeOut(tween(180)) + slideOutVertically { it / 2 },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 24.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .liquidGlass(hazeState = hazeState, cornerRadius = 24.dp, stronger = true)
+                    .padding(horizontal = 20.dp, vertical = 12.dp)
+            ) {
+                Text(
+                    text = statusMessage.orEmpty(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textPrimary
+                )
+            }
+        }
     }
 }
-
-private suspend fun shareWrappedCard(
-    context: Context,
-    summary: WrappedSummary,
-    hideTaskNames: Boolean
-) = withContext(Dispatchers.IO) {
-    val bmp = Bitmap.createBitmap(1080, 1920, Bitmap.Config.ARGB_8888)
-    val canvas = Canvas(bmp)
-    val bgPaint = Paint().apply {
-        shader = LinearGradient(0f, 0f, 1080f, 1920f, 0xFFF6F8FF.toInt(), 0xFFDCE6FF.toInt(), Shader.TileMode.CLAMP)
-    }
-    canvas.drawRect(0f, 0f, 1080f, 1920f, bgPaint)
-
-    val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF111113.toInt()
-        textSize = 96f
-        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-    }
-    val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF5B7CFF.toInt()
-        textSize = 156f
-        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-    }
-    val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFF44444A.toInt()
-        textSize = 46f
-    }
-
-    canvas.drawText("TIKK ${summary.year} WRAPPED", 90f, 240f, titlePaint)
-    canvas.drawText("${summary.totalCompleted}", 90f, 520f, accentPaint)
-    canvas.drawText("tasks completed", 90f, 595f, bodyPaint)
-    canvas.drawText("Longest streak: ${summary.longestStreak} days", 90f, 760f, bodyPaint)
-    canvas.drawText("Best month: ${summary.bestMonthName}", 90f, 840f, bodyPaint)
-    canvas.drawText("Personality: ${summary.personalityTitle}", 90f, 920f, bodyPaint)
-    if (!hideTaskNames && summary.topRepeatedTasks.isNotEmpty()) {
-        canvas.drawText("Top repeat: ${summary.topRepeatedTasks.first()}", 90f, 1020f, bodyPaint)
-    }
-    canvas.drawText("One tick at a time.", 90f, 1760f, bodyPaint)
-
-    val dir = File(context.cacheDir, "wrapped").apply { mkdirs() }
-    val outFile = File(dir, "tikk_wrapped_${summary.year}.png")
-    FileOutputStream(outFile).use { fos -> bmp.compress(Bitmap.CompressFormat.PNG, 100, fos) }
-
-    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
-    val intent = Intent(Intent.ACTION_SEND).apply {
-        type = "image/png"
-        putExtra(Intent.EXTRA_STREAM, uri)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
-    withContext(Dispatchers.Main) {
-        context.startActivity(Intent.createChooser(intent, "Share Tikk Wrapped"))
-    }
-}
-

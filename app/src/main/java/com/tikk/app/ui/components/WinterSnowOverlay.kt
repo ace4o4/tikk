@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
@@ -43,13 +44,17 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.tikk.app.ui.theme.LocalTikkColors
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.acos
 import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.random.Random
 
-private const val SNOW_COLS = 32
+private const val SNOW_COLS = 48
 private const val SNOW_MAX_FLAKES = 70
+private val MAX_SLOPE_RAD = 65f * PI.toFloat() / 180f
 
 val LocalSnowState = compositionLocalOf<SnowState?> { null }
 
@@ -58,10 +63,24 @@ class SnowSurface(val key: String) {
     var radiusPx: Float = 0f
     var h: FloatArray = FloatArray(SNOW_COLS)
     var profile: FloatArray = FloatArray(SNOW_COLS)
+    var fine: FloatArray = FloatArray(SNOW_COLS)
     var regrowDelay: Float = 0f
     var profileReady: Boolean = false
+    val baseX: FloatArray = FloatArray(SNOW_COLS)
+    val baseY: FloatArray = FloatArray(SNOW_COLS)
+    val nx: FloatArray = FloatArray(SNOW_COLS)
+    val ny: FloatArray = FloatArray(SNOW_COLS)
+    val slope: FloatArray = FloatArray(SNOW_COLS)
+    val path: Path = Path()
+    val contactPath: Path = Path()
+    var lastRect: Rect = Rect.Zero
+    var lastRadiusPx: Float = -1f
+    var capFirst: Int = -1
+    var capLast: Int = -1
+    val hasOverhang: Boolean = Random.nextFloat() < 0.6f
+    val overhangScale: Float = 1f + Random.nextFloat()
     val sparkleSeeds: FloatArray = FloatArray(3) { Random.nextFloat() * 100f }
-    val sparkleCols: IntArray = IntArray(3) { Random.nextInt(3, SNOW_COLS - 3) }
+    val sparkleCols: IntArray = IntArray(3) { Random.nextInt(4, SNOW_COLS - 4) }
 }
 
 /**
@@ -100,10 +119,19 @@ class SnowState(private val density: Float) {
     private val cvy = FloatArray(60)
     private val clife = FloatArray(60)
 
-    private val capPath = Path()
-    private val highlightPath = Path()
+    private val highlightStroke = Stroke(
+        width = 0.8f * density,
+        cap = StrokeCap.Round,
+        join = StrokeJoin.Round
+    )
+    private val contactStroke = Stroke(
+        width = 0.6f * density,
+        cap = StrokeCap.Round,
+        join = StrokeJoin.Round
+    )
     private val heightCache = HashMap<String, FloatArray>()
     private val profileCache = HashMap<String, FloatArray>()
+    private val fineCache = HashMap<String, FloatArray>()
     val surfaces = LinkedHashMap<String, SnowSurface>()
 
     var width = 0f
@@ -151,13 +179,19 @@ class SnowState(private val density: Float) {
         if (rect.width <= 1f || rect.height <= 1f) return
         val s = surfaces.getOrPut(key) {
             SnowSurface(key).also { created ->
-                heightCache[key]?.let { cached -> System.arraycopy(cached, 0, created.h, 0, SNOW_COLS) }
+                heightCache[key]?.let { cached ->
+                    System.arraycopy(cached, 0, created.h, 0, min(cached.size, SNOW_COLS))
+                }
                 profileCache[key]?.let { cached ->
-                    System.arraycopy(cached, 0, created.profile, 0, SNOW_COLS)
+                    System.arraycopy(cached, 0, created.profile, 0, min(cached.size, SNOW_COLS))
+                    fineCache[key]?.let { fineCached ->
+                        System.arraycopy(fineCached, 0, created.fine, 0, min(fineCached.size, SNOW_COLS))
+                    }
                     created.profileReady = true
                 }
             }
         }
+        val outlineChanged = rect != s.lastRect || radiusPx != s.lastRadiusPx
         s.rect = rect
         s.radiusPx = radiusPx
         if (!s.profileReady) {
@@ -167,9 +201,45 @@ class SnowState(private val density: Float) {
                 val b = raw[c]
                 val d = raw[(c + 1).coerceAtMost(SNOW_COLS - 1)]
                 s.profile[c] = (a + 2f * b + d) / 4f
+                s.fine[c] = Random.nextFloat() * 2f - 1f
             }
             profileCache[key] = s.profile.copyOf()
+            fineCache[key] = s.fine.copyOf()
             s.profileReady = true
+        }
+        if (outlineChanged) {
+            computeOutline(s)
+            s.lastRect = rect
+            s.lastRadiusPx = radiusPx
+        }
+    }
+
+    private fun computeOutline(s: SnowSurface) {
+        val r = s.radiusPx.coerceAtMost(min(s.rect.width, s.rect.height) / 2f)
+        val cxL = s.rect.left + r
+        val cxR = s.rect.right - r
+        val cy = s.rect.top + r
+        for (c in 0 until SNOW_COLS) {
+            val x = s.rect.left + (c + 0.5f) / SNOW_COLS * s.rect.width
+            var y = s.rect.top
+            var nX = 0f
+            var nY = -1f
+            if (x < cxL || x > cxR) {
+                val ccx = if (x < cxL) cxL else cxR
+                val dx = (x - ccx).coerceIn(-r, r)
+                val dy = -sqrt(max(0f, r * r - dx * dx))
+                y = cy + dy
+                val len = max(1e-3f, sqrt(dx * dx + dy * dy))
+                nX = dx / len
+                nY = dy / len
+            }
+            s.baseX[c] = x
+            s.baseY[c] = y
+            s.nx[c] = nX
+            s.ny[c] = nY
+            val angle = acos((-nY).coerceIn(-1f, 1f))
+            val t = (1f - angle / MAX_SLOPE_RAD).coerceIn(0f, 1f)
+            s.slope[c] = t * t * (3f - 2f * t)
         }
     }
 
@@ -184,14 +254,8 @@ class SnowState(private val density: Float) {
             .toInt()
             .coerceIn(0, SNOW_COLS - 1)
 
-    private fun edgeFactor(s: SnowSurface, c: Int): Float {
-        val px = s.rect.left + (c + 0.5f) / SNOW_COLS * s.rect.width
-        val d = min(px - s.rect.left, s.rect.right - px)
-        return (d / s.radiusPx.coerceAtLeast(1f)).coerceIn(0f, 1f)
-    }
-
     private fun target(s: SnowSurface, c: Int): Float =
-        maxCap * edgeFactor(s, c) * s.profile[c]
+        maxCap * s.slope[c] * s.profile[c]
 
     fun update(dt: Float) {
         if (width <= 0f || height <= 0f) return
@@ -220,9 +284,10 @@ class SnowState(private val density: Float) {
                     if (!isVisibleForCurrentRoute(s)) continue
                     if (x[i] < s.rect.left || x[i] > s.rect.right) continue
                     val c = col(s, x[i])
-                    val top = s.rect.top - s.h[c]
-                    if (y[i] >= top && y[i] <= top + 8f * density) {
-                        val add = 1.2f * density * edgeFactor(s, c)
+                    if (s.slope[c] <= 0.02f) continue
+                    val surfaceY = s.baseY[c] - s.h[c] * (-s.ny[c])
+                    if (y[i] >= surfaceY && y[i] <= surfaceY + 8f * density) {
+                        val add = 1.2f * density * s.slope[c]
                         s.h[c] = min(target(s, c), s.h[c] + add)
                         if (c > 0) s.h[c - 1] = min(target(s, c - 1), s.h[c - 1] + add * 0.4f)
                         if (c < SNOW_COLS - 1) s.h[c + 1] = min(target(s, c + 1), s.h[c + 1] + add * 0.4f)
@@ -313,17 +378,17 @@ class SnowState(private val density: Float) {
         for (s in surfaces.values) {
             if (!isVisibleForCurrentRoute(s)) continue
             if (px < s.rect.left - 12 * density || px > s.rect.right + 12 * density) continue
-            if (abs(py - s.rect.top) > 28f * density) continue
             val c0 = col(s, px)
-            for (c in (c0 - 3)..(c0 + 3)) {
+            if (abs(py - s.baseY[c0]) > 28f * density) continue
+            for (c in (c0 - 4)..(c0 + 4)) {
                 if (c in 0 until SNOW_COLS && s.h[c] > 0.3f * density) {
                     val removed = s.h[c] * 0.8f
                     s.h[c] -= removed
                     s.regrowDelay = 1.5f
                     if (removed > 1f * density) {
                         spill(
-                            s.rect.left + (c + 0.5f) / SNOW_COLS * s.rect.width,
-                            s.rect.top - s.h[c],
+                            s.baseX[c] + s.nx[c] * s.h[c],
+                            s.baseY[c] + s.ny[c] * s.h[c],
                             (Random.nextFloat() - 0.5f) * 120f * density
                         )
                     }
@@ -338,10 +403,10 @@ class SnowState(private val density: Float) {
             for (c in 0 until SNOW_COLS) {
                 val removed = s.h[c] * 0.4f
                 s.h[c] -= removed
-                if (removed > 1.2f * density && c % 4 == 0) {
+                if (removed > 1.2f * density && c % 5 == 0) {
                     spill(
-                        s.rect.left + (c + 0.5f) / SNOW_COLS * s.rect.width,
-                        s.rect.top - s.h[c],
+                        s.baseX[c] + s.nx[c] * s.h[c],
+                        s.baseY[c] + s.ny[c] * s.h[c],
                         (Random.nextFloat() - 0.5f) * 60f * density
                     )
                 }
@@ -349,68 +414,137 @@ class SnowState(private val density: Float) {
         }
     }
 
+    private fun buildCapPath(s: SnowSurface) {
+        val p = s.path
+        val cp = s.contactPath
+        p.reset()
+        cp.reset()
+        val bump = 0.6f * density
+        var first = -1
+        var last = -1
+        for (c in 0 until SNOW_COLS) {
+            if (s.h[c] > 0.15f * density) {
+                if (first < 0) first = c
+                last = c
+            }
+        }
+        s.capFirst = first
+        s.capLast = last
+        if (first < 0) return
+        first = max(0, first - 1)
+        last = min(SNOW_COLS - 1, last + 1)
+        s.capFirst = first
+        s.capLast = last
+
+        fun outerX(c: Int): Float {
+            val hh = s.h[c] + if (s.h[c] > 0.5f * density) s.fine[c] * bump * s.slope[c] else 0f
+            return s.baseX[c] + s.nx[c] * hh
+        }
+
+        fun outerY(c: Int): Float {
+            val hh = s.h[c] + if (s.h[c] > 0.5f * density) s.fine[c] * bump * s.slope[c] else 0f
+            return s.baseY[c] + s.ny[c] * hh
+        }
+
+        // Outer surface: smooth quadratic curves through midpoints
+        p.moveTo(s.baseX[first], s.baseY[first])
+        var prevX = outerX(first)
+        var prevY = outerY(first)
+        p.lineTo(prevX, prevY)
+        for (c in first + 1..last) {
+            val curX = outerX(c)
+            val curY = outerY(c)
+            val midX = (prevX + curX) * 0.5f
+            val midY = (prevY + curY) * 0.5f
+            p.quadraticTo(prevX, prevY, midX, midY)
+            prevX = curX
+            prevY = curY
+        }
+        p.lineTo(s.baseX[last], s.baseY[last])
+        // Back along the card's real outline (base), so snow hugs the curve exactly
+        for (c in last downTo first) {
+            p.lineTo(s.baseX[c], s.baseY[c])
+        }
+        p.close()
+
+        // Contact path along the real base outline
+        cp.moveTo(s.baseX[first], s.baseY[first])
+        for (c in first + 1..last) {
+            cp.lineTo(s.baseX[c], s.baseY[c])
+        }
+    }
+
     fun DrawScope.drawSnow(isDark: Boolean) {
-        val capTopColor = if (isDark) Color(0xFFF2F6FF) else Color.White
-        val capBottomColor = if (isDark) Color(0xFFCDE0FF) else Color(0xFFEAF0FF)
+        val capTopColor = if (isDark) Color(0xFFF2F5FF) else Color.White
+        val capBottomColor = if (isDark) Color(0xFFC9D4F5) else Color(0xFFE6EDFF)
         val flakeColor = if (isDark) Color(0xFFE2ECFF) else Color.White
 
-        // 1. Curved quadratic Bézier snow caps on visible cards of current route
+        // 1. Curved snow caps following each card's real rounded top outline
         if (snowOnCards) {
+            val highlightColor = Color.White.copy(alpha = if (isDark) 0.35f else 0.90f)
+            val contactColor = Color(0xFF7C96FF).copy(alpha = 0.20f)
+            val shadowColor = Color(0xFF7C96FF).copy(alpha = 0.14f)
+
             for (s in surfaces.values) {
                 if (!isVisibleForCurrentRoute(s)) continue
-                if (s.h.all { it < 0.25f }) continue
+                buildCapPath(s)
+                if (s.path.isEmpty) continue
+                val b = s.path.getBounds()
 
-                val w = s.rect.width
-                val left = s.rect.left
-                val top = s.rect.top
-
-                capPath.reset()
-                highlightPath.reset()
-                capPath.moveTo(left, top)
-                val firstX = left + 0.5f / SNOW_COLS * w
-                val firstY = top - s.h[0]
-                highlightPath.moveTo(firstX, firstY)
-
-                for (c in 0 until SNOW_COLS - 1) {
-                    val x0 = left + (c + 0.5f) / SNOW_COLS * w
-                    val y0 = top - s.h[c]
-                    val x1 = left + (c + 1.5f) / SNOW_COLS * w
-                    val y1 = top - s.h[c + 1]
-                    val midX = (x0 + x1) * 0.5f
-                    val midY = (y0 + y1) * 0.5f
-                    capPath.quadraticTo(x0, y0, midX, midY)
-                    highlightPath.quadraticTo(x0, y0, midX, midY)
+                // Soft contact shadow on the card just under the snow
+                translate(top = 1.2f * density) {
+                    drawPath(s.path, shadowColor)
                 }
-                val lastX = left + (SNOW_COLS - 0.5f) / SNOW_COLS * w
-                val lastY = top - s.h[SNOW_COLS - 1]
-                capPath.lineTo(lastX, lastY)
-                capPath.lineTo(s.rect.right, top)
-                capPath.close()
-
-                // Soft stacked shadow under cap
-                translate(top = 1.5f * density) {
-                    drawPath(capPath, Color(0xFF7C96FF).copy(alpha = 0.15f))
-                }
-                translate(top = 3.0f * density) {
-                    drawPath(capPath, Color(0xFF7C96FF).copy(alpha = 0.06f))
-                }
-                // Gradient fill
+                // Body: white -> icy blue vertical gradient
                 drawPath(
-                    path = capPath,
+                    path = s.path,
                     brush = Brush.verticalGradient(
                         colors = listOf(capTopColor, capBottomColor),
-                        startY = top - maxCap,
-                        endY = top
+                        startY = b.top,
+                        endY = b.bottom
                     )
                 )
-                // Bright top edge highlight
+                // Bright highlight along the top surface
                 drawPath(
-                    path = highlightPath,
-                    color = Color.White.copy(alpha = 0.85f),
-                    style = Stroke(width = 1.0f * density, cap = StrokeCap.Round)
+                    path = s.path,
+                    color = highlightColor,
+                    style = highlightStroke
+                )
+                // Thin contact line where snow meets the card edge
+                drawPath(
+                    path = s.contactPath,
+                    color = contactColor,
+                    style = contactStroke
                 )
 
-                // Subtle twinkling sparkles on cap
+                // Optional tiny melting-lip overhang where slope drops below ~0.3
+                if (s.hasOverhang && s.capFirst >= 0 && s.capLast > s.capFirst) {
+                    val lipR = s.overhangScale * density
+                    var leftLip = -1
+                    var rightLip = -1
+                    for (c in s.capFirst..s.capLast) {
+                        if (s.slope[c] < 0.3f && s.h[c] > 0.25f * density) {
+                            if (leftLip < 0 && c < SNOW_COLS / 2) leftLip = c
+                            if (c >= SNOW_COLS / 2) rightLip = c
+                        }
+                    }
+                    if (leftLip >= 0) {
+                        drawCircle(
+                            color = capBottomColor,
+                            radius = lipR,
+                            center = Offset(s.baseX[leftLip], s.baseY[leftLip] + lipR * 0.55f)
+                        )
+                    }
+                    if (rightLip >= 0) {
+                        drawCircle(
+                            color = capBottomColor,
+                            radius = lipR,
+                            center = Offset(s.baseX[rightLip], s.baseY[rightLip] + lipR * 0.55f)
+                        )
+                    }
+                }
+
+                // Subtle twinkling sparkles on cap following the curved normal
                 for (si in s.sparkleCols.indices) {
                     val colIdx = s.sparkleCols[si]
                     val hVal = s.h[colIdx]
@@ -418,8 +552,8 @@ class SnowState(private val density: Float) {
                     val twinkle = sin(animTime * 2.2f + s.sparkleSeeds[si])
                     if (twinkle > 0.72f) {
                         val spAlpha = ((twinkle - 0.72f) / 0.28f) * 0.85f
-                        val sx = left + (colIdx + 0.5f) / SNOW_COLS * w
-                        val sy = top - hVal * 0.65f
+                        val sx = s.baseX[colIdx] + s.nx[colIdx] * (hVal * 0.65f)
+                        val sy = s.baseY[colIdx] + s.ny[colIdx] * (hVal * 0.65f)
                         val arm = 2.6f * density
                         drawLine(Color.White.copy(alpha = spAlpha), Offset(sx - arm, sy), Offset(sx + arm, sy), 1.0f * density)
                         drawLine(Color.White.copy(alpha = spAlpha), Offset(sx, sy - arm), Offset(sx, sy + arm), 1.0f * density)
