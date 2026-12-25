@@ -145,7 +145,7 @@ navLinks.forEach((link) => {
 });
 
 // 3. GitHub Releases: Download button, badge, SHA-256, Social proof, Changelog
-const MIN_DISPLAY_VERSION = '1.2.1';
+const MIN_DISPLAY_VERSION = '1.2.2';
 function isAtLeastVersion(a: string, b: string): boolean {
   const pa = a.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
   const pb = b.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -175,8 +175,8 @@ function isAtLeastVersion(a: string, b: string): boolean {
     if (shaEl) shaEl.textContent = latest.sha256 || 'Published in GitHub release notes.';
     if (badgeEl) badgeEl.textContent = `New · ${latest.tagName} — What's new →`;
   } else {
-    if (metaEl) metaEl.textContent = 'Free · 2.6 MB · Android 8.0+ · v1.2.1 (direct APK)';
-    if (badgeEl) badgeEl.textContent = "New · v1.2.1 — What's new →";
+    if (metaEl) metaEl.textContent = 'Free · 2.6 MB · Android 8.0+ · v1.2.2 (direct APK)';
+    if (badgeEl) badgeEl.textContent = "New · v1.2.2 — What's new →";
   }
 
   const releases = await fetchAllReleases(10);

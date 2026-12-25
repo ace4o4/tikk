@@ -15,8 +15,20 @@
     <div id="all-releases" style="display:grid;gap:16px;margin-top:24px;">
       <article class="glass" style="padding:24px;">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+          <strong style="font-size:20px;">v1.2.2</strong>
+          <span class="muted">2026-12-25 · Latest</span>
+        </div>
+        <ul style="margin:0;padding-left:18px;color:var(--secondary);line-height:1.7;">
+          <li>Fixed: app not opening on Android 8–12 phones.</li>
+          <li>Isolated <code>android.graphics.RuntimeShader</code> strictly inside <code>@RequiresApi(33)</code> <code>AgslBloopRenderer</code> / <code>BloopShader</code> behind <code>BloopShaderRenderer</code> and <code>BloopShaderFactory.createOrNull()</code>.</li>
+          <li>Added R8 keep rules to prevent inlining back into shared code, and added the <code>old-android-test.yml</code> emulator crash-check workflow (API 26, 28, 29, 30).</li>
+        </ul>
+        <div style="margin-top:14px;"><a class="btn btn-accent btn-sm" href="https://github.com/ace4o4/tikk/releases/download/v1.2.2/Tikk-1.2.2.apk">Download APK</a></div>
+      </article>
+      <article class="glass" style="padding:24px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
           <strong style="font-size:20px;">v1.2.1</strong>
-          <span class="muted">2026-12-24 · Latest</span>
+          <span class="muted">2026-12-24</span>
         </div>
         <ul style="margin:0;padding-left:18px;color:var(--secondary);line-height:1.7;">
           <li>Fixed: crash when sharing Tikk Wrapped.</li>
