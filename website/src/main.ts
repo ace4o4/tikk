@@ -175,7 +175,7 @@ function isAtLeastVersion(a: string, b: string): boolean {
     if (shaEl) shaEl.textContent = latest.sha256 || 'Published in GitHub release notes.';
     if (badgeEl) badgeEl.textContent = `New · ${latest.tagName} — What's new →`;
   } else {
-    if (metaEl) metaEl.textContent = 'Free · 2.6 MB · Android 8.0+ · v1.1.6 (direct APK)';
+    if (metaEl) metaEl.textContent = 'Free · 2.6 MB · Android 8.0+ · v1.2.1 (direct APK)';
     if (badgeEl) badgeEl.textContent = "New · v1.2.1 — What's new →";
   }
 
