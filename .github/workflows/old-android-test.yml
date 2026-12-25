@@ -54,10 +54,4 @@ jobs:
             adb logcat -c
             adb shell am start -W -n com.tikk.app.debug/com.tikk.app.MainActivity
             sleep 5
-            if adb shell pidof com.tikk.app.debug > /dev/null; then
-              echo "DEBUG BUILD: RUNNING"
-            else
-              echo "DEBUG BUILD: CRASHED"
-              adb logcat -d -s AndroidRuntime:E
-              exit 1
-            fi
+            if adb shell pidof com.tikk.app.debug > /dev/null; then echo "DEBUG BUILD: RUNNING"; else echo "DEBUG BUILD: CRASHED"; adb logcat -d -s AndroidRuntime:E; exit 1; fi
