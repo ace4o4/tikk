@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.2
+- Fixed: app not opening on Android 8–12 phones.
+- Isolated `android.graphics.RuntimeShader` strictly inside `@RequiresApi(33)` `AgslBloopRenderer` / `BloopShader`, behind the `BloopShaderRenderer` interface and `BloopShaderFactory.createOrNull()` so Android 8–12 never resolve the missing type.
+- Added R8 keep rules to prevent inlining `AgslBloopRenderer` / `BloopShader` back into shared code, and added the `old-android-test.yml` emulator crash-check workflow (API 26, 28, 29, 30).
+
 ## 1.2.1
 - Fixed: crash when sharing Tikk Wrapped.
 - Added `cache-path` `shared/` entry to `file_paths.xml` so `FileProvider` resolves the generated PNG URI properly.

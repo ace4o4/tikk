@@ -3,10 +3,12 @@ package com.tikk.app.ui.mascot
 import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.annotation.RequiresApi
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
 
-object BloopShader {
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+internal object BloopShader {
 
     private const val AGSL_SOURCE = """
         uniform float2 uSize;
@@ -92,5 +94,43 @@ object BloopShader {
         shader.setFloatUniform("uRim", rim.red, rim.green, rim.blue, 1f)
         return ShaderBrush(shader)
     }
+}
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+internal class AgslBloopRenderer : BloopShaderRenderer {
+    private val shader: RuntimeShader = BloopShader.createRuntimeShader()
+
+    override fun brush(
+        width: Float,
+        height: Float,
+        centerX: Float,
+        centerY: Float,
+        radius: Float,
+        timeSec: Float,
+        tiltX: Float,
+        tiltY: Float,
+        slosh: Float,
+        nightTint: Float,
+        highlight: Color,
+        mid: Color,
+        shadow: Color,
+        rim: Color
+    ): Brush = BloopShader.updateAndGetBrush(
+        shader = shader,
+        width = width,
+        height = height,
+        centerX = centerX,
+        centerY = centerY,
+        radius = radius,
+        timeSec = timeSec,
+        tiltX = tiltX,
+        tiltY = tiltY,
+        slosh = slosh,
+        nightTint = nightTint,
+        highlight = highlight,
+        mid = mid,
+        shadow = shadow,
+        rim = rim
+    )
 }
 

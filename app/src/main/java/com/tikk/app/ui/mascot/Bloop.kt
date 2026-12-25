@@ -172,12 +172,8 @@ fun Bloop(
 
     val effects = com.tikk.app.util.LocalEffects.current
     // Pre-allocated shader & path buffers (zero allocations in draw loop)
-    val runtimeShader = remember(effects.agslShaderEnabled) {
-        if (effects.agslShaderEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            BloopShader.createRuntimeShader()
-        } else {
-            null
-        }
+    val shaderRenderer: BloopShaderRenderer? = remember(effects.agslShaderEnabled) {
+        if (effects.agslShaderEnabled) BloopShaderFactory.createOrNull() else null
     }
     val bodyPath = remember { Path() }
     val auxPath = remember { Path() }
@@ -292,7 +288,7 @@ fun Bloop(
                     enableWobble = !controller.reduceMotion,
                     tiltX = if (controller.reduceMotion) 0f else tiltX,
                     tiltY = if (controller.reduceMotion) 0f else tiltY,
-                    runtimeShader = runtimeShader,
+                    shaderRenderer = shaderRenderer,
                     bodyPath = bodyPath,
                     auxPath = auxPath,
                     wobbleX = wobbleX,
@@ -330,7 +326,7 @@ fun DrawScope.drawBloop(
     enableWobble: Boolean = false,
     tiltX: Float = 0f,
     tiltY: Float = 0f,
-    runtimeShader: android.graphics.RuntimeShader? = null,
+    shaderRenderer: BloopShaderRenderer? = null,
     bodyPath: Path = Path(),
     auxPath: Path = Path(),
     wobbleX: FloatArray = FloatArray(12),
@@ -406,9 +402,8 @@ fun DrawScope.drawBloop(
                 ptsY = wobbleY
             )
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && runtimeShader != null) {
-                val shaderBrush = BloopShader.updateAndGetBrush(
-                    shader = runtimeShader,
+            if (shaderRenderer != null) {
+                val shaderBrush = shaderRenderer.brush(
                     width = canvasW,
                     height = canvasH,
                     centerX = cx,

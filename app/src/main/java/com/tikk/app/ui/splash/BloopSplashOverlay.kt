@@ -1,6 +1,5 @@
 package com.tikk.app.ui.splash
 
-import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -42,7 +41,7 @@ import com.tikk.app.ui.mascot.Bloop
 import com.tikk.app.ui.mascot.BloopColors
 import com.tikk.app.ui.mascot.BloopMood
 import com.tikk.app.ui.mascot.BloopReaction
-import com.tikk.app.ui.mascot.BloopShader
+import com.tikk.app.ui.mascot.BloopShaderFactory
 import com.tikk.app.ui.mascot.rememberBloopController
 import com.tikk.app.ui.theme.LocalTikkColors
 import kotlinx.coroutines.delay
@@ -64,13 +63,8 @@ fun BloopSplashOverlay(
     var visible by remember { mutableStateOf(true) }
     val controller = rememberBloopController(BloopMood.Waking)
 
-    // Pre-warm AGSL shader before starting animation
-    remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            runCatching { BloopShader.createRuntimeShader() }
-        }
-        true
-    }
+    // Pre-warm AGSL shader before starting animation (safe no-op on Android 8–12)
+    remember { BloopShaderFactory.createOrNull(); true }
 
     val dropY = remember { Animatable(if (reduceMotion) 0f else -220f) }
     val bloopScale = remember { Animatable(1f) }
